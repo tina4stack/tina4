@@ -537,18 +537,40 @@ jobs:
           # builds/publishes the TAGGED commit, not main HEAD.
           ref: ${{ inputs.tag || github.ref_name }}
 
-      - name: Download musl binaries
-        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
-        with:
-          pattern: tina4-linux-musl-*
-          merge-multiple: true
-          path: cliimg
-
-      - name: Download inventory and third-party notices
-        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
-        with:
-          name: release-inventory
-          path: cliimg/notices
+      # Fetch from the GitHub Release, NOT from workflow artifacts. The artifacts
+      # are kept 1 day (retention-days: 1) but this job waits on the `release`
+      # environment approval, which can take longer: for v3.8.116 the approval
+      # sat ~2 days, the artifacts expired and the job died at staging. Release
+      # assets do not expire, and `gh release download` also reads a DRAFT
+      # release (this job's `contents: read` token can see drafts). The musl
+      # binaries are never re-signed (only the Windows exe is), so the
+      # SHA256SUMS on the release still covers them.
+      - name: Download musl binaries and notices from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p cliimg/notices
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" --dir cliimg \
+            -p 'tina4-linux-musl-*' -p SHA256SUMS
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" --dir cliimg/notices \
+            -p tina4.spdx.json -p THIRD-PARTY-NOTICES.txt -p LICENSE-INVENTORY.json \
+            -p LICENSE -p NOTICE -p COMMERCIAL-LICENSE.md
+          # Verify every downloaded file against the release's own SHA256SUMS.
+          # Each file must be listed (a missing entry is a failure, not a skip).
+          verify() {
+            dir="$1"; shift
+            for f in "$@"; do
+              grep -E "^[0-9a-f]{64} [ *]${f}\$" cliimg/SHA256SUMS > "$dir/.one" \
+                || { echo "::error::$f not listed in SHA256SUMS"; exit 1; }
+              (cd "$dir" && sha256sum -c .one)
+            done
+            rm -f "$dir/.one"
+          }
+          verify cliimg tina4-linux-musl-amd64 tina4-linux-musl-arm64
+          verify cliimg/notices tina4.spdx.json THIRD-PARTY-NOTICES.txt \
+            LICENSE-INVENTORY.json LICENSE NOTICE COMMERCIAL-LICENSE.md
 
       - name: Stage per-arch binaries
         run: |

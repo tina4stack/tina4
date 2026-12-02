@@ -10,7 +10,8 @@
 //!
 //! It creates a throwaway database per language, analyses it with the exact
 //! suite GitHub runs, and prints findings grouped by rule. The process exit
-//! code is the total finding count, so it drops into a pre-push hook:
+//! code is the total finding count (a fixed 2 when a language could not be
+//! scanned at all and there are no findings), so it drops into a pre-push hook:
 //!   tina4 codeql || { echo "CodeQL findings -- fix before push"; exit 1; }
 
 use colored::*;
@@ -37,23 +38,29 @@ pub fn run(path: Option<String>, mut languages: Vec<String>, no_actions: bool) -
         }
     };
 
-    // Auto-detect languages when none are given: the project's own language plus
-    // the GitHub Actions workflow scan (which flags missing-permissions /
+    // Auto-detect languages when none are given: the project's own language(s)
+    // plus the GitHub Actions workflow scan (which flags missing-permissions /
     // unpinned-tag). PHP is deliberately skipped -- CodeQL has no PHP support, so
     // CI uses Semgrep there.
+    let mut source_known = !languages.is_empty();
     if languages.is_empty() {
-        if let Some(info) = crate::detect::detect_language() {
-            match info.language.as_str() {
-                "nodejs" | "tina4js" => languages.push("javascript-typescript".into()),
-                "python" => languages.push("python".into()),
-                "ruby" => languages.push("ruby".into()),
-                "php" => eprintln!(
-                    "{} PHP has no CodeQL support (CI uses Semgrep); skipping the source scan.",
-                    "note:".yellow()
-                ),
-                _ => {}
-            }
+        let found = detect_source_languages(&root);
+        if found.php {
+            eprintln!(
+                "{} PHP has no CodeQL support (CI uses Semgrep); skipping the source scan.",
+                "note:".yellow()
+            );
         }
+        source_known = !found.languages.is_empty() || found.php;
+        languages = found.languages;
+    }
+    if !source_known {
+        eprintln!(
+            "{} no source language detected under {} -- only the GitHub Actions workflows will be scanned. \
+             Pass --language (javascript-typescript, python, ruby) to scan source.",
+            "warning:".yellow(),
+            root.display()
+        );
     }
     if !no_actions && root.join(".github/workflows").is_dir() && !languages.iter().any(|l| l == "actions") {
         languages.push("actions".into());
@@ -72,12 +79,47 @@ pub fn run(path: Option<String>, mut languages: Vec<String>, no_actions: bool) -
         languages.join(", ")
     );
 
+    let (total, failed) = scan("codeql", &root, &languages, &work);
+
+    let _ = std::fs::remove_dir_all(&work);
+    println!("{}", "═".repeat(40).dimmed());
+    let summary = format!("CodeQL pre-check total findings: {total}");
+    println!("{}", if total == 0 { summary.green() } else { summary.red() });
+    if !failed.is_empty() {
+        eprintln!(
+            "{} {} language(s) not scanned: {}",
+            "✗".red(),
+            failed.len(),
+            failed.join(",")
+        );
+    }
+    std::process::exit(exit_code(total, failed.len()));
+}
+
+/// Exit code of a run: the finding count, but a language whose scan could not
+/// run must never read as clean -- a pre-push gate (`tina4 codeql || exit 1`)
+/// would pass it. Findings keep their count (already non-zero); no findings but
+/// a failed language gives the same fixed `2` every other error path here uses.
+fn exit_code(total: usize, failed: usize) -> i32 {
+    if total > 0 {
+        total.min(i32::MAX as usize) as i32
+    } else if failed > 0 {
+        2
+    } else {
+        0
+    }
+}
+
+/// Create + analyse a database per language with `program` (the codeql CLI).
+/// Returns (total findings, languages whose database create or analyze failed).
+fn scan(program: &str, root: &Path, languages: &[String], work: &Path) -> (usize, Vec<String>) {
     let mut total = 0usize;
-    for lang in &languages {
+    let mut failed: Vec<String> = Vec::new();
+    for lang in languages {
         println!("{}", format!("── {lang} ──────────────────────────────").dimmed());
         let db = work.join(format!("db-{lang}"));
 
-        let created = Command::new("codeql")
+        let created = Command::new(program)
             .args(["database", "create"])
             .arg(&db)
             .arg(format!("--language={lang}"))
@@ -87,6 +129,7 @@ pub fn run(path: Option<String>, mut languages: Vec<String>, no_actions: bool) -
         if !ok(&created) {
             eprintln!("  {} database create failed", "✗".red());
             print_tail(&created);
+            failed.push(lang.clone());
             continue;
         }
 
@@ -97,7 +140,7 @@ pub fn run(path: Option<String>, mut languages: Vec<String>, no_actions: bool) -
         let suite = format!("codeql/{pack}-queries:codeql-suites/{pack}-security-extended.qls");
         let sarif = work.join(format!("{lang}.sarif"));
 
-        let analysed = Command::new("codeql")
+        let analysed = Command::new(program)
             .args(["database", "analyze"])
             .arg(&db)
             .arg(&suite)
@@ -108,6 +151,7 @@ pub fn run(path: Option<String>, mut languages: Vec<String>, no_actions: bool) -
         if !ok(&analysed) {
             eprintln!("  {} analyze failed", "✗".red());
             print_tail(&analysed);
+            failed.push(lang.clone());
             continue;
         }
 
@@ -117,13 +161,59 @@ pub fn run(path: Option<String>, mut languages: Vec<String>, no_actions: bool) -
         }
         total += found;
     }
+    (total, failed)
+}
 
-    let _ = std::fs::remove_dir_all(&work);
-    println!("{}", "═".repeat(40).dimmed());
-    let summary = format!("CodeQL pre-check total findings: {total}");
-    println!("{}", if total == 0 { summary.green() } else { summary.red() });
-    // Exit code is the finding count -- non-zero gates a pre-push hook.
-    std::process::exit(total.min(i32::MAX as usize) as i32);
+/// Source languages found under a scan root.
+#[derive(Debug, Default, PartialEq)]
+pub struct Detected {
+    /// CodeQL language names, in discovery order, no duplicates.
+    pub languages: Vec<String>,
+    /// A PHP project was seen (CodeQL cannot scan it).
+    pub php: bool,
+}
+
+/// Directories never worth descending into when looking for an app.
+const SKIP_DIRS: &[&str] = &[
+    "node_modules", "vendor", "target", "dist", "build", "out", "venv", "__pycache__", "site-packages", "coverage",
+];
+
+/// Detect source languages at `root` and one level below it (so a
+/// `backend/` + `frontend/` layout is found), skipping hidden and dependency
+/// folders. The union is returned: one repo can hold several languages.
+pub fn detect_source_languages(root: &Path) -> Detected {
+    let mut dirs: Vec<std::path::PathBuf> = vec![root.to_path_buf()];
+    if let Ok(entries) = std::fs::read_dir(root) {
+        let mut subs: Vec<std::path::PathBuf> = entries
+            .flatten()
+            .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+            .filter(|e| {
+                let name = e.file_name().to_string_lossy().to_string();
+                !name.starts_with('.') && !SKIP_DIRS.contains(&name.as_str())
+            })
+            .map(|e| e.path())
+            .collect();
+        subs.sort();
+        dirs.extend(subs);
+    }
+    let mut out = Detected::default();
+    for dir in dirs {
+        let Some(info) = crate::detect::detect_language_in(&dir) else { continue };
+        let lang = match info.language.as_str() {
+            "nodejs" | "tina4js" => "javascript-typescript",
+            "python" => "python",
+            "ruby" => "ruby",
+            "php" => {
+                out.php = true;
+                continue;
+            }
+            _ => continue,
+        };
+        if !out.languages.iter().any(|l| l == lang) {
+            out.languages.push(lang.to_string());
+        }
+    }
+    out
 }
 
 fn codeql_present() -> bool {
@@ -180,3 +270,7 @@ fn report(sarif: &Path) -> usize {
     }
     results.len()
 }
+
+#[cfg(test)]
+#[path = "codeql_tests.rs"]
+mod tests;

@@ -25,8 +25,8 @@ FROM ${TINA4_CLI_IMAGE} AS tina4cli
 # Base images are pinned by digest (supply chain): a moved tag cannot swap the
 # base out from under a build. The tag is kept in the comment; bump the digest
 # deliberately (docker buildx imagetools inspect <tag>).
-# ruby:3.3
-FROM ruby:3.3@sha256:21e6a5125535e13999143c49b6471f68c92a74d8faad0a3541c51b11de0266ad AS deps
+# ruby:4.0
+FROM ruby:4.0@sha256:809c24829068d905f8bddfeea730e76f6ca8b5f676df13369657c43f72875661 AS deps
 WORKDIR /app
 COPY Gemfile Gemfile.lock* ./
 # `deployment true` is deliberately NOT set. It demands a lockfile that matches
@@ -42,8 +42,8 @@ RUN bundle config set --local without 'development test' \
 # bundle install above brings it in. A `gem install puma` outside the bundle
 # could not be loaded under `bundle exec` anyway.
 
-# ruby:3.3-slim
-FROM ruby:3.3-slim@sha256:379ffc9ca20cae2655cb80cac53ee23e1e7d859c03a4cceb7f567d6ce4873cee
+# ruby:4.0-slim
+FROM ruby:4.0-slim@sha256:ccc3afdcf3fdf474e7faea6b82ee071e5744c1c045bbf126cc9ecd407f8ce0df
 WORKDIR /app
 COPY --from=tina4cli /usr/local/bin/tina4 /usr/local/bin/tina4
 # Runtime shared libraries only. The extensions were compiled in the builder but

@@ -1,5 +1,26 @@
 # Changelog
 
+## 3.8.117 - 2026-12-02
+
+### Fixed
+- `tina4 codeql` finds the languages in an app kept in subfolders, and reads
+  them from `--path` when one is given. It only looked at the top of the
+  current folder, so a project with its code one level down was never scanned
+  and nothing said so. When it finds no source language it now warns that only
+  the workflows will be scanned. A language whose CodeQL database or analysis
+  fails now fails the run (exit 2 when there are no findings), so a pre-push
+  gate no longer passes a scan that did not happen. (tina4stack/tina4#166,
+  tina4stack/tina4#167, tina4stack/tina4#168)
+- The `tina4 deploy` Dockerfiles match the framework images: PHP runs on the
+  non-thread-safe `php:8.6-nts-alpine3.23` with mbstring, Ruby on 4.0, Python
+  on 3.13 and Node.js on `node:24-alpine3.23`, every base pinned by digest. The
+  Ruby image starts again - it compiled puma at start and refused to serve
+  without the `Gemfile.lock` the build had written. PHP-FPM and Swoole stay on
+  PHP 8.4, and the templates say why. (tina4stack/tina4#170)
+- The CLI image release step takes its binaries from the GitHub Release itself,
+  checked against `SHA256SUMS`, so approving it late no longer fails on expired
+  build artifacts. (tina4stack/tina4#165)
+
 ## 3.8.116 - 2026-11-24
 
 ### Fixed

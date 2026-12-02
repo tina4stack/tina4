@@ -19,14 +19,14 @@
 # copied from a published image -- a layer copy, no toolchain, no compile,
 # no network fetch at build time. Override with
 # --build-arg TINA4_CLI_IMAGE=... to pin or test a different CLI.
-ARG TINA4_CLI_IMAGE=ghcr.io/tina4stack/tina4-cli:v3.8.63
+ARG TINA4_CLI_IMAGE=ghcr.io/tina4stack/tina4-cli:v3.8.115
 FROM ${TINA4_CLI_IMAGE} AS tina4cli
 
 # Base images are pinned by digest (supply chain): a moved tag cannot swap the
 # base out from under a build. The tag is kept in the comment; bump the digest
 # deliberately (docker buildx imagetools inspect <tag>).
-# ruby:3.3
-FROM ruby:3.3@sha256:21e6a5125535e13999143c49b6471f68c92a74d8faad0a3541c51b11de0266ad AS deps
+# ruby:4.0
+FROM ruby:4.0@sha256:809c24829068d905f8bddfeea730e76f6ca8b5f676df13369657c43f72875661 AS deps
 WORKDIR /app
 COPY Gemfile Gemfile.lock* ./
 # `deployment true` is deliberately NOT set. It demands a lockfile that matches
@@ -42,8 +42,8 @@ RUN bundle config set --local without 'development test' \
 # bundle install above brings it in. A `gem install puma` outside the bundle
 # could not be loaded under `bundle exec` anyway.
 
-# ruby:3.3-slim
-FROM ruby:3.3-slim@sha256:379ffc9ca20cae2655cb80cac53ee23e1e7d859c03a4cceb7f567d6ce4873cee
+# ruby:4.0-slim
+FROM ruby:4.0-slim@sha256:ccc3afdcf3fdf474e7faea6b82ee071e5744c1c045bbf126cc9ecd407f8ce0df
 WORKDIR /app
 COPY --from=tina4cli /usr/local/bin/tina4 /usr/local/bin/tina4
 # Runtime shared libraries only. The extensions were compiled in the builder but
@@ -58,6 +58,10 @@ ENV TINA4_OVERRIDE_CLIENT=true \
 COPY --from=deps /app/vendor /app/vendor
 COPY --from=deps /usr/local/bundle /usr/local/bundle
 COPY . /app
+# The CLI refuses to start without a Gemfile.lock. The one bundler wrote in the
+# deps stage is the lock the installed gems match, so it always wins over a
+# missing or stale one in the build context.
+COPY --from=deps /app/Gemfile.lock /app/Gemfile.lock
 # Run as a non-root user (defence in depth). /app must be writable at runtime —
 # the app writes its SQLite database (sqlite:///app.db resolves under the
 # workdir), logs/, and any cache/ here — so the unprivileged user owns it.

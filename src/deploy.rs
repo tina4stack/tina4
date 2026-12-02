@@ -948,6 +948,33 @@ mod tests {
         }
     }
 
+    /// The PHP deploy image must be the NON-thread-safe build. From PHP 8.6 the
+    /// `php:8.6-cli-*` tags are ZTS, and `tina4 serve` forks per request, so a
+    /// ZTS runtime buys nothing; the NTS tag is `php:8.6-nts-*`. The 8.6 images
+    /// also no longer bundle mbstring, so the template must build it.
+    #[test]
+    fn php_image_is_the_nts_build_with_mbstring() {
+        let body = all_dockerfiles()
+            .into_iter()
+            .find(|(l, _)| *l == "php")
+            .map(|(_, b)| b)
+            .unwrap();
+        let froms: Vec<&str> = body
+            .lines()
+            .filter(|l| l.starts_with("FROM php:"))
+            .collect();
+        assert_eq!(froms.len(), 1, "expected exactly one php base: {froms:?}");
+        assert!(
+            froms[0].starts_with("FROM php:8.6-nts-"),
+            "php base must be the 8.6 NTS image, never -cli-: {}",
+            froms[0]
+        );
+        assert!(
+            body.contains("mbstring"),
+            "php template does not install mbstring, which 8.6 images no longer bundle"
+        );
+    }
+
     /// A TypeScript project must be COMPILED in the image, not transpiled at
     /// run time. Without a build step the Node container ran `npx tsx app.ts`:
     /// five processes (npm exec -> tsx -> node -> esbuild service) where the

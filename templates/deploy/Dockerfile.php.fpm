@@ -23,7 +23,7 @@
 # supervisord: two processes, one of which must not outlive the other. The
 # entrypoint execs nginx in the foreground after php-fpm is up, so a dead
 # php-fpm takes the container down instead of leaving nginx serving 502s.
-ARG TINA4_CLI_IMAGE=ghcr.io/tina4stack/tina4-cli:v3.8.63
+ARG TINA4_CLI_IMAGE=ghcr.io/tina4stack/tina4-cli:v3.8.115
 FROM ${TINA4_CLI_IMAGE} AS tina4cli
 
 # Base images are pinned by digest (supply chain): a moved tag cannot swap the
@@ -34,7 +34,7 @@ WORKDIR /app
 COPY composer.json composer.lock* ./
 RUN composer install --no-dev --optimize-autoloader --no-scripts
 
-# php:8.4-fpm
+# php:8.4-fpm. Held on 8.4: php:8.6-fpm is the thread-safe (ZTS) build and no NTS fpm tag exists.
 FROM php:8.4-fpm@sha256:223115611852f585846b5d30f0cd95de8af9b486ca3bf310174a143704fc71e3
 WORKDIR /app
 COPY --from=tina4cli /usr/local/bin/tina4 /usr/local/bin/tina4

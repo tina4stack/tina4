@@ -14,7 +14,7 @@
 # copied from a published image -- a layer copy, no toolchain, no compile,
 # no network fetch at build time. Override with
 # --build-arg TINA4_CLI_IMAGE=... to pin or test a different CLI.
-ARG TINA4_CLI_IMAGE=ghcr.io/tina4stack/tina4-cli:v3.8.63
+ARG TINA4_CLI_IMAGE=ghcr.io/tina4stack/tina4-cli:v3.8.115
 FROM ${TINA4_CLI_IMAGE} AS tina4cli
 
 # Base images are pinned by digest (supply chain): a moved tag cannot swap the
@@ -26,8 +26,8 @@ WORKDIR /app
 COPY composer.json composer.lock* ./
 RUN composer install --no-dev --optimize-autoloader --no-scripts
 
-# php:8.4-cli-alpine
-FROM php:8.4-cli-alpine@sha256:1f044d6de9f2338df85f32719dfd2938e284f848a91b5ccee6a3d375ca81caa5
+# php:8.6-nts-alpine3.23 (NTS: from 8.6 the -cli- tags are thread-safe, and tina4 serve forks per request)
+FROM php:8.6-nts-alpine3.23@sha256:59088c303fe7adc615431fa443ba80a797517bcf6baa1dadb725f1f3dfbb5e9e
 WORKDIR /app
 COPY --from=tina4cli /usr/local/bin/tina4 /usr/local/bin/tina4
 # pcntl is NOT optional here, and it is not in the base image.
@@ -44,10 +44,11 @@ COPY --from=tina4cli /usr/local/bin/tina4 /usr/local/bin/tina4
 # single-threaded server.
 #
 # The build FAILS if it does not load, rather than shipping that silence.
-RUN install-php-extensions sqlite3 pdo_sqlite opcache pcntl 2>/dev/null \
- || (apk add --no-cache --virtual .build sqlite-dev \
-     && docker-php-ext-install pdo_sqlite pcntl \
-     && apk del .build)
+RUN install-php-extensions sqlite3 pdo_sqlite opcache pcntl mbstring 2>/dev/null \
+ || (apk add --no-cache --virtual .build sqlite-dev oniguruma-dev \
+     && docker-php-ext-install pdo_sqlite pcntl mbstring \
+     && apk del .build \
+     && apk add --no-cache oniguruma)
 RUN php -m | grep -qi '^pcntl$' \
  || { echo "pcntl failed to install - the server would run single-process"; exit 1; }
 COPY --from=deps /app/vendor /app/vendor

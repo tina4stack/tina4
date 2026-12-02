@@ -8,25 +8,25 @@ class Tina4 < Formula
   desc "Unified CLI for the Tina4 framework — Python, PHP, Ruby, Node.js"
   homepage "https://tina4.com"
   license "MPL-2.0"
-  version "3.8.116"
+  version "3.8.117"
 
   on_macos do
     if Hardware::CPU.arm?
-      url "https://github.com/tina4stack/tina4/releases/download/v3.8.116/tina4-darwin-arm64"
-      sha256 "31fadc9b8635b776c12c2a02e852f2992ea4183eca36a6d82a7959d3b1d4637c"
+      url "https://github.com/tina4stack/tina4/releases/download/v3.8.117/tina4-darwin-arm64"
+      sha256 "d147aeedae2fb9422a791fac2c00d723f0f79658f8da98a4df800f0be687522f"
     else
-      url "https://github.com/tina4stack/tina4/releases/download/v3.8.116/tina4-darwin-amd64"
-      sha256 "d9e3207db46b2d921493fb615b08fd8fc1cbdb83199608b5a99d3d735863048a"
+      url "https://github.com/tina4stack/tina4/releases/download/v3.8.117/tina4-darwin-amd64"
+      sha256 "aad6305a49f814ab31c45d00a3f08717b761659e47292ca33efa249149bbb6de"
     end
   end
 
   on_linux do
     if Hardware::CPU.arm?
-      url "https://github.com/tina4stack/tina4/releases/download/v3.8.116/tina4-linux-arm64"
-      sha256 "2375f83672b1a3d1ef8981dc3894bd0ec550d726edcf47109eaaed68f9bc5b05"
+      url "https://github.com/tina4stack/tina4/releases/download/v3.8.117/tina4-linux-arm64"
+      sha256 "98810b946f4db8921b205b2ae978e04a880433a21a424449a656d46e44be622e"
     else
-      url "https://github.com/tina4stack/tina4/releases/download/v3.8.116/tina4-linux-amd64"
-      sha256 "d3dbd99c11e215ff5f9c2d68cdc17e7379f87825656d7d7ce06989f00c42a4cc"
+      url "https://github.com/tina4stack/tina4/releases/download/v3.8.117/tina4-linux-amd64"
+      sha256 "9669f84b71ee03a2e680bd3f5bb45f272d3c01eacf2182c0e402a4f3e5330ae4"
     end
   end
 

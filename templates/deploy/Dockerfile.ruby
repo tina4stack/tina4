@@ -19,7 +19,7 @@
 # copied from a published image -- a layer copy, no toolchain, no compile,
 # no network fetch at build time. Override with
 # --build-arg TINA4_CLI_IMAGE=... to pin or test a different CLI.
-ARG TINA4_CLI_IMAGE=ghcr.io/tina4stack/tina4-cli:v3.8.63
+ARG TINA4_CLI_IMAGE=ghcr.io/tina4stack/tina4-cli:v3.8.115
 FROM ${TINA4_CLI_IMAGE} AS tina4cli
 
 # Base images are pinned by digest (supply chain): a moved tag cannot swap the
@@ -58,6 +58,10 @@ ENV TINA4_OVERRIDE_CLIENT=true \
 COPY --from=deps /app/vendor /app/vendor
 COPY --from=deps /usr/local/bundle /usr/local/bundle
 COPY . /app
+# The CLI refuses to start without a Gemfile.lock. The one bundler wrote in the
+# deps stage is the lock the installed gems match, so it always wins over a
+# missing or stale one in the build context.
+COPY --from=deps /app/Gemfile.lock /app/Gemfile.lock
 # Run as a non-root user (defence in depth). /app must be writable at runtime —
 # the app writes its SQLite database (sqlite:///app.db resolves under the
 # workdir), logs/, and any cache/ here — so the unprivileged user owns it.

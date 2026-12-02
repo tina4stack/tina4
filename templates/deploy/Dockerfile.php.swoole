@@ -22,7 +22,7 @@
 #
 # If none of that sounds worth it, use the fpm or the default cli image. They
 # are slower per request and they cannot leak between requests.
-ARG TINA4_CLI_IMAGE=ghcr.io/tina4stack/tina4-cli:v3.8.63
+ARG TINA4_CLI_IMAGE=ghcr.io/tina4stack/tina4-cli:v3.8.115
 FROM ${TINA4_CLI_IMAGE} AS tina4cli
 
 # Base images are pinned by digest (supply chain): a moved tag cannot swap the
@@ -33,7 +33,7 @@ WORKDIR /app
 COPY composer.json composer.lock* ./
 RUN composer install --no-dev --optimize-autoloader --no-scripts
 
-# php:8.4-cli
+# php:8.4-cli. Held on 8.4: the 8.6 images ship no pecl, so openswoole cannot be installed.
 FROM php:8.4-cli@sha256:2b87a5d0c0465ade44b1bbec46e8f63520448a7bd7ec90a284dd8b8f0b07fd53
 WORKDIR /app
 COPY --from=tina4cli /usr/local/bin/tina4 /usr/local/bin/tina4

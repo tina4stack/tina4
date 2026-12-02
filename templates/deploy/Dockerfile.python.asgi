@@ -22,7 +22,7 @@
 # IT - measured: /hello answers 404 through the bare app and 200 through
 # asgi(). That failure is silent, so the entry point is generated rather than
 # left for you to discover.
-ARG TINA4_CLI_IMAGE=ghcr.io/tina4stack/tina4-cli:v3.8.63
+ARG TINA4_CLI_IMAGE=ghcr.io/tina4stack/tina4-cli:v3.8.115
 FROM ${TINA4_CLI_IMAGE} AS tina4cli
 
 # Base images are pinned by digest (supply chain): a moved tag cannot swap the

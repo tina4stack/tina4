@@ -115,6 +115,50 @@ pub(crate) fn is_code_line(line: &str, lang: Lang) -> bool {
     }
 }
 
+/// LOC for a whole source string. The analyser has the tree already and uses
+/// `code_line_flags` directly; this parses its own, for the tests.
+#[cfg(test)]
 pub(crate) fn count_loc(source: &str, lang: Lang) -> usize {
-    source.lines().filter(|l| is_code_line(l, lang)).count()
+    let mut parser = tree_sitter::Parser::new();
+    let tree = parser
+        .set_language(&lang.tree_sitter_language())
+        .ok()
+        .and_then(|_| parser.parse(source, None));
+    match tree {
+        Some(tree) => code_line_flags(tree.root_node(), source, lang).iter().filter(|c| **c).count(),
+        None => source.lines().filter(|l| is_code_line(l, lang)).count(),
+    }
+}
+
+/// Which lines are code, one flag per line of `source`.
+///
+/// Python and Ruby keep the line rule above, byte for byte what metrics.py
+/// counts. The brace languages ask the parser instead: a line is code when a
+/// token that is not part of a comment sits on it. The prefix rule could not
+/// see that the middle of a `/* ... */` block is comment when its lines do not
+/// start with `*` (a licence header counted as code), and it read a line that
+/// starts with a dereference, `*p = 1;`, as a comment.
+pub(crate) fn code_line_flags(root: tree_sitter::Node, source: &str, lang: Lang) -> Vec<bool> {
+    if matches!(lang, Lang::Python | Lang::Ruby) {
+        return source.lines().map(|l| is_code_line(l, lang)).collect();
+    }
+    let mut flags = vec![false; source.lines().count()];
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        if node.kind().contains("comment") {
+            continue;
+        }
+        if node.child_count() == 0 {
+            if node.start_byte() < node.end_byte() {
+                let last = node.end_position().row.min(flags.len().saturating_sub(1));
+                for flag in flags.iter_mut().take(last + 1).skip(node.start_position().row) {
+                    *flag = true;
+                }
+            }
+            continue;
+        }
+        let mut cursor = node.walk();
+        stack.extend(node.children(&mut cursor));
+    }
+    flags
 }

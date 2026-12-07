@@ -38,7 +38,9 @@ use serde::{Deserialize, Serialize};
 use tree_sitter::{Node, Parser};
 
 mod lang;
-use lang::{Lang, count_loc, is_code_line, maintainability_index, round_dp};
+use lang::{Lang, code_line_flags, maintainability_index, round_dp};
+#[cfg(test)]
+use lang::count_loc;
 
 
 // ── Per-file result ──────────────────────────────────────────────────────────
@@ -2741,6 +2743,52 @@ function f($x) {
 ";
         let (_m, fns, _i) = measured(Lang::Php, php, "m", true);
         assert_eq!(cc_of(&fns, "f"), 3);
+    }
+
+    #[test]
+    fn block_comment_text_and_dereference_lines_are_counted_right() {
+        // A licence block whose lines do not start with `*` is comment, not
+        // code; a line starting with a dereference is code, not comment.
+        let src = "/*
+ licence text
+ more text
+*/
+int f(int *p) {
+    *p = 1;
+    return *p;
+}
+";
+        for lang in [Lang::C, Lang::Cpp, Lang::Rust, Lang::Ts] {
+            let src = if lang == Lang::Rust { "/*
+ licence text
+ more text
+*/
+fn f(p: &mut i32) -> i32 {
+    *p = 1;
+    *p
+}
+" }
+                else if lang == Lang::Ts { "/*
+ licence text
+ more text
+*/
+function f(p: number[]) {
+    p[0] = 1;
+    return p[0];
+}
+" }
+                else { src };
+            assert_eq!(count_loc(src, lang), 4, "{lang:?}");
+        }
+        let php = "<?php
+/*
+ licence text
+*/
+function f() {
+    return 1;
+}
+";
+        assert_eq!(count_loc(php, Lang::Php), 4, "the open tag and the function");
     }
 
     #[test]

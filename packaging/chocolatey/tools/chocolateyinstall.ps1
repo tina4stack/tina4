@@ -13,9 +13,9 @@
 # rewrites them from the tag and SHA256SUMS. Keep them exact.
 $ErrorActionPreference = 'Stop'
 
-$version     = '3.8.117'
+$version     = '3.8.118'
 $url64       = "https://github.com/tina4stack/tina4/releases/download/v$version/tina4-windows-amd64.exe"
-$checksum64  = '6EB85B9C4A17821ADAD54A6B09404917297347FE61D812418F55560B19D3831A'
+$checksum64  = '170991F398DBAD3DC7E11E6A66B41440D54C763581E112175A7E307E54981AB2'
 
 $toolsDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 

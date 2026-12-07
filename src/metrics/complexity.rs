@@ -161,6 +161,7 @@ pub(crate) fn is_decision(node: Node, lang: Lang, src: &[u8]) -> u32 {
         Lang::Ts => ts_decision(node, src),
         Lang::Rust => rust_decision(node, src),
         Lang::C | Lang::Cpp => c_family_decision(node, src),
+        Lang::Go => go_decision(node, src),
     };
     decided as u32
 }
@@ -290,6 +291,29 @@ fn c_family_decision(node: Node, src: &[u8]) -> bool {
     ) || is_boolean_kind(node, "binary_expression", src)
 }
 
+// Node kinds verified against tree-sitter-go 0.23.4 by dumping a real parse.
+//
+//  * `else if` nests a second `if_statement` under the `alternative` field,
+//    so the chain is counted once per `if`, never per `else`.
+//  * Every loop is a `for_statement`: C-style, `range`, condition-only and
+//    the bare `for {}`. The bare form has no condition but still closes a
+//    cycle, the same reasoning that gives Rust's `loop` its point.
+//  * `expression_case`, `type_case` and `communication_case` are the case
+//    clauses of `switch`, type `switch` and `select`. `default_case` is
+//    the fall-through and is not counted, as with C's `default:`.
+//  * `case 1, 2:` is ONE `expression_case` and scores +1, where C's
+//    `case 1: case 2:` is two `case_statement`s and scores +2. Go has no
+//    implicit fall-through, so a list is one branch with one body; McCabe
+//    counts branches, not the values that select them.
+//  * `goto`, `defer`, `go` and `fallthrough` are not decisions: none of
+//    them chooses between paths.
+fn go_decision(node: Node, src: &[u8]) -> bool {
+    matches!(
+        node.kind(),
+        "if_statement" | "for_statement" | "expression_case" | "type_case" | "communication_case"
+    ) || is_boolean_kind(node, "binary_expression", src)
+}
+
 /// Is this `match_arm` the catch-all `_ => ...`?
 ///
 /// Compared on the pattern's TEXT rather than its node kind: the kind name for a
@@ -317,6 +341,9 @@ pub(crate) fn is_scope_boundary(node: Node, lang: Lang) -> bool {
         Lang::Ts => matches!(kind, "class_declaration" | "class"),
         Lang::Rust => is_class_node(kind, Lang::Rust),
         Lang::C | Lang::Cpp => is_class_node(kind, lang),
+        // A Go method is declared at the top level, never inside its type, so
+        // there is no class body to stop at.
+        Lang::Go => false,
     }
 }
 
@@ -380,6 +407,10 @@ pub(crate) fn is_function_node(kind: &str, lang: Lang) -> bool {
         // trait signature is different: it has no second definition elsewhere.
         // A method DEFINED in a class body is a `function_definition` and counts.
         Lang::C | Lang::Cpp => matches!(kind, "function_definition" | "lambda_expression"),
+        // A closure is its own function, as a lambda is everywhere else. An
+        // interface's `method_elem` is a signature with no body and no second
+        // definition to count; it is a contract, not code.
+        Lang::Go => matches!(kind, "function_declaration" | "method_declaration" | "func_literal"),
     }
 }
 
@@ -406,6 +437,11 @@ pub(crate) fn is_class_node(kind: &str, lang: Lang) -> bool {
             kind,
             "class_specifier" | "struct_specifier" | "union_specifier" | "enum_specifier"
         ),
+        // Go has no class body: methods sit at the top level and name their
+        // type through the receiver (see `go_function_name`). A `type_spec`
+        // here would only ever be an ancestor of a closure in a field's
+        // initialiser, so Go types live in `is_type_decl_node` alone.
+        Lang::Go => false,
     }
 }
 
@@ -429,6 +465,10 @@ pub(crate) fn is_type_decl_node(kind: &str, lang: Lang) -> bool {
         // Without this every .rs file raised a false "untested" offender, exactly
         // as an interface-only TypeScript module used to.
         Lang::Rust => kind == "type_item",
+        // `type Store struct {..}`, `type Reader interface {..}`, and also a
+        // defined type (`type Celsius float64`) or alias (`type ID = string`):
+        // each is a name a test can construct or reference.
+        Lang::Go => matches!(kind, "type_spec" | "type_alias"),
         _ => false,
     }
 }
@@ -496,6 +536,9 @@ pub(crate) fn outer_class_name(node: Node, lang: Lang, src: &[u8]) -> Option<Str
 }
 
 pub(crate) fn function_display_name(node: Node, lang: Lang, src: &[u8]) -> String {
+    if lang == Lang::Go {
+        return go_function_name(node, src);
+    }
     let base = node_name(node, src).unwrap_or_else(|| {
         // Arrow / anonymous: derive from `const name = () => …` or `name: () => …`.
         if let Some(parent) = node.parent() {
@@ -540,6 +583,61 @@ pub(crate) fn function_display_name(node: Node, lang: Lang, src: &[u8]) -> Strin
         Some(cls) => format!("{cls}.{base}"),
         None => base,
     }
+}
+
+/// A Go function's display name.
+///
+/// A method is named for its receiver type the way Go itself prints it in a
+/// stack trace: `(*Store).Get` for a pointer receiver, `Store.Get` for a value
+/// receiver. Type arguments are dropped (`(*Box[T]).Get` is `(*Box).Get`), so a
+/// method keeps one name however its type is instantiated.
+pub(crate) fn go_function_name(node: Node, src: &[u8]) -> String {
+    let base = node_name(node, src).unwrap_or_else(|| go_closure_name(node, src));
+    if node.kind() != "method_declaration" {
+        return base;
+    }
+    match go_receiver_type(node, src) {
+        Some(receiver) => format!("{receiver}.{base}"),
+        None => base,
+    }
+}
+
+/// `(*T)` or `T` from a method's receiver, `(s *Store)` or `(Store)`.
+fn go_receiver_type(node: Node, src: &[u8]) -> Option<String> {
+    let receiver = node.child_by_field_name("receiver")?;
+    let param = receiver.named_children(&mut receiver.walk()).find(|n| n.kind() == "parameter_declaration")?;
+    let ty = param.child_by_field_name("type")?;
+    let (pointer, ty) = match ty.kind() {
+        "pointer_type" => (true, ty.named_child(0)?),
+        _ => (false, ty),
+    };
+    // `Box[T]` is a `generic_type` whose `type` field is the bare name.
+    let name_node = ty.child_by_field_name("type").unwrap_or(ty);
+    let name = name_node.utf8_text(src).ok()?;
+    Some(if pointer { format!("(*{name})") } else { name.to_string() })
+}
+
+/// The variable a Go closure is bound to: `f := func() {..}`, `var f = func()
+/// {..}` or `f = func() {..}`. One closure per name on the left; with several
+/// (`a, b := func(){}, func(){}`) the position on the right picks the name.
+fn go_closure_name(node: Node, src: &[u8]) -> String {
+    go_bound_name(node, src).unwrap_or_else(|| "(anonymous)".to_string())
+}
+
+fn go_bound_name(node: Node, src: &[u8]) -> Option<String> {
+    let list = node.parent().filter(|p| p.kind() == "expression_list")?;
+    let binding = list.parent()?;
+    let names = match binding.kind() {
+        "short_var_declaration" | "assignment_statement" => binding.child_by_field_name("left")?,
+        "var_spec" => binding,
+        _ => return None,
+    };
+    let index = list.named_children(&mut list.walk()).position(|n| n == node)?;
+    let targets: Vec<Node> = match binding.kind() {
+        "var_spec" => binding.children_by_field_name("name", &mut binding.walk()).collect(),
+        _ => names.named_children(&mut names.walk()).collect(),
+    };
+    targets.get(index)?.utf8_text(src).ok().map(str::to_string)
 }
 
 pub(crate) fn collect_functions<'a>(node: Node<'a>, lang: Lang, src: &[u8], out: &mut Vec<(Node<'a>, u32)>) {

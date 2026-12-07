@@ -114,7 +114,7 @@ pub(crate) fn build_test_index(root: &str) -> TestIndex {
 /// A function or method that is not inside another function or a class: the
 /// names a test would call directly. A Ruby `module` is a namespace, not a class.
 fn is_top_level_callable(node: Node, lang: Lang) -> bool {
-    if !node.is_named() || !is_function_node(node.kind(), lang) {
+    if !is_free_callable(node, lang) {
         return false;
     }
     let mut parent = node.parent();
@@ -128,6 +128,14 @@ fn is_top_level_callable(node: Node, lang: Lang) -> bool {
         parent = ancestor.parent();
     }
     true
+}
+
+/// A callable that is not a member of a type. A Go method is declared at the
+/// top level but belongs to its receiver type, and its short name (`String`,
+/// `Close`) collides constantly; the receiver type is already a declared name.
+fn is_free_callable(node: Node, lang: Lang) -> bool {
+    let go_method = lang == Lang::Go && node.kind() == "method_declaration";
+    node.is_named() && is_function_node(node.kind(), lang) && !go_method
 }
 
 /// A type this file declares. `struct foo *p;` is a struct_specifier with no

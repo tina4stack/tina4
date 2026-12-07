@@ -8,7 +8,7 @@
 //
 // Scans SOURCE directly — per file LOC, cyclomatic complexity (McCabe),
 // maintainability index (Radon/Microsoft), efferent coupling, function count —
-// for Python / PHP / Ruby / TypeScript+JS / Rust / C / C++, with NO Tina4 project and NO
+// for Python / PHP / Ruby / TypeScript+JS / Rust / C / C++ / Go, with NO Tina4 project and NO
 // running framework required. Replaces the four per-framework metrics modules
 // and, for the first time, covers the frontend (tina4-js .ts) and arbitrary
 // non-framework code.
@@ -21,6 +21,9 @@
 // C and C++ came after Rust, measured first against the Firebird engine source
 // the same way Pascal was (plan/metrics-c-cpp.md): 3.77% of lines damaged against
 // Pascal's 51.5%, and the parse-health guard refuses the files that do not parse.
+//
+// Go came after C and C++ (plan/metrics-go.md). Its coupling is per package: an
+// import names a directory, resolved through go.mod, not a file.
 //
 // Pascal / Delphi is deliberately ABSENT. The only published grammar crate
 // cannot parse Delphi 10.3+ inline loop variables, which puts 51.5% of the real

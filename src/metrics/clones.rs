@@ -127,7 +127,8 @@ pub(crate) fn is_string_leaf(kind: &str) -> bool {
             | "string_content"   // python, ruby, rust, php
             | "string_value"     // php alternate
             | "heredoc_body"     // php / ruby heredocs
-            | "raw_string_literal" // rust r"..."
+            | "raw_string_literal" // rust r"...", and go `...` (a node, folded whole)
+            | "interpreted_string_literal_content" // go "..."
     )
 }
 

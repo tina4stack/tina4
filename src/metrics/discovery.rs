@@ -14,6 +14,8 @@ pub(crate) const IGNORED_DIRS: &[&str] = &[
     "node_modules", "vendor", ".git", "target", "dist", "build", "__pycache__",
     ".venv", "venv", "coverage", ".next", "out", ".tina4-docs", ".idea", ".pytest_cache",
     ".mypy_cache", ".ruff_cache", "site-packages",
+    // Code somebody else maintains, kept in-tree.
+    "third_party",
 ];
 
 /// Build output, not source: a bundled/minified asset that no human maintains.
@@ -34,6 +36,23 @@ pub(crate) fn is_generated_asset(path: &Path) -> bool {
         || name.ends_with(".bundle.js")
         || name.ends_with("-min.js")
         || name.ends_with(".map")
+        // Generator output in C and C++ trees: protobuf, Qt's moc, bison, flex.
+        || name.ends_with(".pb.cc")
+        || name.ends_with(".pb.h")
+        || name.starts_with("moc_")
+        || name.ends_with(".tab.c")
+        || name.ends_with(".tab.h")
+        || name == "lex.yy.c"
+}
+
+/// Source a tool wrote, marked the way Go standardised and protoc, stringer,
+/// sqlc and most other generators follow: a line near the top saying
+/// "Code generated ... DO NOT EDIT." Nobody maintains it, so it is not measured.
+pub(crate) fn looks_generated(source: &str) -> bool {
+    source
+        .lines()
+        .take(5)
+        .any(|line| line.contains("Code generated") && line.contains("DO NOT EDIT"))
 }
 
 /// Test/spec and declaration source is useful evidence, but it is not the
@@ -174,9 +193,15 @@ pub(crate) fn walk_dir(
     let mut items: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
     items.sort();
     for path in items {
+        // A symlinked directory is skipped: `is_dir` follows the link, and a link
+        // back to a parent would recurse until the path limit, counting every
+        // file many times over on the way.
+        if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) && path.is_dir() {
+            continue;
+        }
         if path.is_dir() {
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if name.starts_with('.') || IGNORED_DIRS.contains(&name) {
+            if name.starts_with('.') || IGNORED_DIRS.contains(&name) || name.starts_with("cmake-build-") {
                 continue;
             }
             if is_generated_docs_dir(&path) {

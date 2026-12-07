@@ -66,30 +66,48 @@ pub(crate) fn build_test_index(root: &str) -> TestIndex {
         let p = Path::new(root);
         if p.is_file() { p.parent().map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")) } else { p.to_path_buf() }
     };
-    // Search cwd and up to 5 ancestors of the scan root for test dirs.
-    let mut roots: Vec<PathBuf> = vec![PathBuf::from(".")];
+    // Test dirs in the scan root and up to 5 of its ancestors. Not the working
+    // directory: scanning another tree from here must not let this tree's tests
+    // mark that tree's files as tested.
+    // Absolute first: a relative `src` has no parent to walk up to.
+    let base = fs::canonicalize(&base).unwrap_or(base);
+    let mut roots: Vec<PathBuf> = Vec::new();
     let mut cur = base.clone();
     for _ in 0..6 {
         roots.push(cur.clone());
         match cur.parent() {
-            Some(p) if p != cur => cur = p.to_path_buf(),
+            Some(p) if p != cur && !p.as_os_str().is_empty() => cur = p.to_path_buf(),
             _ => break,
         }
     }
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    let mut add_files = |index: &mut TestIndex, files: Vec<PathBuf>| {
+        for f in files {
+            let key = fs::canonicalize(&f).unwrap_or_else(|_| f.clone());
+            if seen.insert(key) {
+                if let Ok(c) = fs::read_to_string(&f) {
+                    index.add(&f, c);
+                }
+            }
+        }
+    };
     for r in roots {
         for td in ["tests", "test", "spec"] {
             let dir = r.join(td);
             if dir.is_dir() {
                 let mut tf = Vec::new();
                 walk_dir(&dir, &mut tf, &[], true);
-                for f in tf {
-                    if let Ok(c) = fs::read_to_string(&f) {
-                        index.add(&f, c);
-                    }
-                }
+                add_files(&mut index, tf);
             }
         }
     }
+    // Tests that sit beside the code: Go's `x_test.go`, GoogleTest's
+    // `foo_test.cc` next to `foo.cc`, a colocated `x.test.ts`. They are not in
+    // any test dir, so without this every such module reads as untested.
+    let mut beside = Vec::new();
+    walk_dir(&base, &mut beside, &[], true);
+    beside.retain(|f| is_default_non_production_source(f));
+    add_files(&mut index, beside);
     index
 }
 

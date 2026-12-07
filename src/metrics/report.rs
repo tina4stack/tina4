@@ -86,7 +86,7 @@ pub(crate) fn analyze_targets(files: &[PathBuf], scan_root: &str) -> Report {
         let Some(lang) = Lang::from_path(path) else { continue };
         let Ok(source) = fs::read_to_string(path) else { continue };
         // A bundle that is not NAMED like one still must not skew the report.
-        if looks_minified(&source) {
+        if looks_minified(&source) || looks_generated(&source) {
             continue;
         }
         let rel = rel_display(path, scan_root);

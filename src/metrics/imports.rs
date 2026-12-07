@@ -20,6 +20,7 @@ pub(crate) fn is_import_node(kind: &str, lang: Lang) -> bool {
         Lang::Ts => matches!(kind, "import_statement"),
         Lang::Rust => matches!(kind, "use_declaration" | "mod_item"),
         Lang::C | Lang::Cpp => kind == "preproc_include",
+        Lang::Go => kind == "import_spec",
     }
 }
 
@@ -71,6 +72,7 @@ pub(crate) fn extract_import_specs(root: Node, lang: Lang, src: &[u8]) -> Vec<St
             Lang::Rust => rust_import_specs(node, kind, src, &mut specs),
             Lang::Ruby => ruby_import_specs(node, kind, src, &mut specs),
             Lang::C | Lang::Cpp => c_import_specs(node, kind, src, &mut specs),
+            Lang::Go => go_import_specs(node, kind, src, &mut specs),
         }
         let mut c = node.walk();
         for child in node.children(&mut c) {
@@ -248,6 +250,22 @@ pub(crate) fn c_import_specs(node: Node, kind: &str, src: &[u8], specs: &mut Vec
     }
 }
 
+/// Go import specifiers: the path of every `import_spec`, as written, whether
+/// it is grouped, aliased (`str "strings"`), blank (`_ "embed"`) or dot-imported.
+/// Standard-library paths are kept here, like C's quoted includes are: whether
+/// one is internal is decided at resolution, against go.mod.
+pub(crate) fn go_import_specs(node: Node, kind: &str, src: &[u8], specs: &mut Vec<String>) {
+    if kind != "import_spec" {
+        return;
+    }
+    if let Some(t) = node.child_by_field_name("path").and_then(|p| p.utf8_text(src).ok()) {
+        let inner = unquote(t);
+        if !inner.is_empty() {
+            specs.push(inner);
+        }
+    }
+}
+
 /// Ruby import specifiers for one AST node (require/require_relative/load/autoload).
 pub(crate) fn ruby_import_specs(node: Node, kind: &str, src: &[u8], specs: &mut Vec<String>) {
     if kind == "call" {
@@ -308,14 +326,193 @@ pub(crate) fn resolve_import(
         Lang::Python => py_resolve_candidates(spec, &dir, root_pkg),
         Lang::Ts => ts_resolve_candidates(spec, &dir),
         Lang::Ruby => ruby_resolve_candidates(spec, &dir, root_pkg),
-        Lang::Rust => rust_resolve_candidates(spec, &dir),
+        Lang::Rust => rust_resolve_candidates(spec, from_rel),
         Lang::Php => php_resolve_candidates(spec, &dir, root_pkg),
         Lang::C | Lang::Cpp => c_resolve_candidates(spec, &dir),
+        // A Go import names a package (a directory), not a file, so it can
+        // resolve to several files at once; see `resolve_import_targets`.
+        Lang::Go => go_package_files(spec, from_rel, paths, root_pkg),
     };
 
     candidates
         .into_iter()
         .find(|c| !c.is_empty() && c != from_rel && paths.contains(c))
+}
+
+/// Every file an import specifier reaches inside the scanned set.
+///
+/// One file for every language but Go. A Go import names a PACKAGE, which is a
+/// directory of files that all see each other, so the honest edge set is one
+/// edge to each non-test `.go` file in that directory: a change to any of them
+/// can break the importer, and each of them is depended on by it. Picking one
+/// "representative" file instead would pile the whole package's afferent
+/// coupling onto an arbitrary file and leave its siblings reading as unused.
+/// Go resolves against `go_mods` (see `go_modules`); every other language
+/// against `root_pkg`.
+pub(crate) fn resolve_import_targets(
+    spec: &str,
+    from_rel: &str,
+    lang: Lang,
+    paths: &HashSet<String>,
+    root_pkg: Option<&str>,
+    go_mods: &[GoModule],
+) -> Vec<String> {
+    if lang == Lang::Go {
+        return go_resolve_targets(spec, from_rel, paths, go_mods);
+    }
+    resolve_import(spec, from_rel, lang, paths, root_pkg).into_iter().collect()
+}
+
+/// The scan-root directory a Go import path names, or None when it is outside
+/// this module. `module_root` is the import path of the scan root itself: the
+/// go.mod `module` line, plus the scan root's offset under go.mod's directory
+/// (see `go_scan_import_root`). Without a go.mod nothing resolves, which is
+/// right: with no module path there is no way to tell `example.com/x/db` from a
+/// dependency. The standard library (`fmt`, `net/http`) never starts with the
+/// module path, so it is external without a list of its packages.
+pub(crate) fn go_package_dir(spec: &str, module_root: &str) -> Option<String> {
+    // The standard library's own module (`module std`) has no prefix: inside
+    // GOROOT/src, `net/http` IS the directory net/http.
+    if module_root.is_empty() {
+        return Some(spec.to_string());
+    }
+    if spec == module_root {
+        return Some(String::new());
+    }
+    spec.strip_prefix(module_root)?.strip_prefix('/').map(str::to_string)
+}
+
+/// One Go module the scan can resolve into: the import path that maps onto
+/// `dir`, a directory relative to the scan root ("" for the scan root itself).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct GoModule {
+    pub(crate) prefix: String,
+    pub(crate) dir: String,
+}
+
+/// Every Go module the scan covers, longest import path first. The module
+/// around the scan root (see `go_scan_import_root`), plus each go.mod inside
+/// the scanned tree: a `go.work` workspace or a repository of several modules
+/// (etcd keeps 14) imports across them by module path, and with only the
+/// outer go.mod read almost none of those imports resolve. Longest prefix
+/// first is Go's own rule: `example.com/app/server` belongs to the nested
+/// module of that name, not to a `server` package of `example.com/app`.
+pub(crate) fn go_modules(scan_root: &str, paths: &HashSet<String>) -> Vec<GoModule> {
+    let mut modules: Vec<GoModule> = Vec::new();
+    if let Some(prefix) = go_scan_import_root(scan_root) {
+        modules.push(GoModule { prefix, dir: String::new() });
+    }
+    let root = Path::new(scan_root);
+    if root.is_dir() {
+        // Directories holding Go files and their ancestors up to the scan root:
+        // a go.mod can only matter where it has Go source below it.
+        let mut dirs: HashSet<String> = HashSet::new();
+        for p in paths.iter().filter(|p| p.ends_with(".go")) {
+            let mut d = parent_dir(p);
+            while !d.is_empty() && dirs.insert(d.clone()) {
+                d = parent_dir(&d);
+            }
+        }
+        let mut dirs: Vec<String> = dirs.into_iter().collect();
+        dirs.sort();
+        for d in dirs {
+            let Ok(text) = fs::read_to_string(root.join(&d).join("go.mod")) else { continue };
+            if let Some(module) = go_mod_module_path(&text) {
+                let prefix = if module == "std" { String::new() } else { module };
+                modules.push(GoModule { prefix, dir: d });
+            }
+        }
+    }
+    modules.sort_by(|a, b| b.prefix.len().cmp(&a.prefix.len()));
+    modules
+}
+
+/// Non-test `.go` files of the package `spec` names, sorted. The importing
+/// file's own module answers first, the way the go command builds a module's
+/// own packages from itself; then the remaining modules, longest import path
+/// first. A module only answers when the package has files in it: consul keeps
+/// a test-fixture module that declares `github.com/hashicorp/consul/agent/structs`,
+/// and the root module's 50,000 imports of the real package must not land on
+/// that stub. The importing file itself is never its own target.
+pub(crate) fn go_resolve_targets(
+    spec: &str,
+    from_rel: &str,
+    paths: &HashSet<String>,
+    modules: &[GoModule],
+) -> Vec<String> {
+    let own = modules
+        .iter()
+        .filter(|m| m.dir.is_empty() || from_rel.starts_with(&format!("{}/", m.dir)))
+        .max_by_key(|m| m.dir.len());
+    own.into_iter()
+        .chain(modules.iter())
+        .find_map(|m| {
+            let sub = go_package_dir(spec, &m.prefix)?;
+            let dir = match (m.dir.is_empty(), sub.is_empty()) {
+                (true, _) => sub,
+                (false, true) => m.dir.clone(),
+                (false, false) => format!("{}/{sub}", m.dir),
+            };
+            let files = go_dir_files(&dir, from_rel, paths);
+            (!files.is_empty()).then_some(files)
+        })
+        .unwrap_or_default()
+}
+
+/// Non-test `.go` files directly in `dir`, sorted, without `from_rel`.
+fn go_dir_files(dir: &str, from_rel: &str, paths: &HashSet<String>) -> Vec<String> {
+    let mut files: Vec<String> = paths
+        .iter()
+        .filter(|p| p.ends_with(".go") && !p.ends_with("_test.go") && p.as_str() != from_rel)
+        .filter(|p| parent_dir(p) == dir)
+        .cloned()
+        .collect();
+    files.sort();
+    files
+}
+
+/// `go_resolve_targets` against the single module around the scan root.
+pub(crate) fn go_package_files(
+    spec: &str,
+    from_rel: &str,
+    paths: &HashSet<String>,
+    module_root: Option<&str>,
+) -> Vec<String> {
+    let modules: Vec<GoModule> =
+        module_root.map(|prefix| GoModule { prefix: prefix.to_string(), dir: String::new() }).into_iter().collect();
+    go_resolve_targets(spec, from_rel, paths, &modules)
+}
+
+/// The import path of the scan root: the `module` line of the nearest go.mod
+/// at or above it, joined with the scan root's path below that go.mod. Scanning
+/// `internal/` of `module example.com/app` gives `example.com/app/internal`, so
+/// `example.com/app/internal/db` resolves to the scanned directory `db`. Under
+/// `module std` the path below go.mod is the import path on its own.
+pub(crate) fn go_scan_import_root(scan_root: &str) -> Option<String> {
+    let root = Path::new(scan_root);
+    let dir = if root.is_file() { root.parent()?.to_path_buf() } else { root.to_path_buf() };
+    let dir = fs::canonicalize(&dir).ok()?;
+    let module_dir = dir.ancestors().find(|d| d.join("go.mod").is_file())?;
+    let module = go_mod_module_path(&fs::read_to_string(module_dir.join("go.mod")).unwrap_or_default())?;
+    // `module_dir` is an ancestor of `dir`, so the prefix always strips.
+    let below = dir.strip_prefix(module_dir).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+    Some(match (module == "std", below.is_empty()) {
+        (true, _) => below,
+        (false, true) => module,
+        (false, false) => format!("{module}/{below}"),
+    })
+}
+
+/// The module path from go.mod's `module` directive. Quoting and a trailing
+/// `//` comment are both legal there.
+pub(crate) fn go_mod_module_path(go_mod: &str) -> Option<String> {
+    go_mod.lines().find_map(go_module_directive)
+}
+
+fn go_module_directive(line: &str) -> Option<String> {
+    let rest = line.trim().strip_prefix("module")?;
+    let path = rest.split("//").next().unwrap_or("").trim().trim_matches('"').trim_matches('`');
+    (!path.is_empty() && rest.starts_with([' ', '\t'])).then(|| path.to_string())
 }
 
 /// Python: relative dots climb package levels; absolute names map onto the
@@ -419,50 +616,76 @@ pub(crate) fn ruby_resolve_candidates(spec: &str, dir: &str, root_pkg: Option<&s
 /// (`crate::console::icon_ok` = module `console`, item `icon_ok`), and
 /// nothing in the path says where the split is. So each prefix is offered
 /// longest-first and the file set decides.
-pub(crate) fn rust_resolve_candidates(spec: &str, dir: &str) -> Vec<String> {
+pub(crate) fn rust_resolve_candidates(spec: &str, from_rel: &str) -> Vec<String> {
+    let module = rust_module_dir(from_rel);
     let mut candidates: Vec<String> = Vec::new();
     let mut push = |c: String| candidates.push(normalise_path(&c));
     if let Some(m) = spec.strip_prefix("mod:") {
-        let base = if dir.is_empty() { m.to_string() } else { format!("{dir}/{m}") };
+        // `mod x;` names a child of THIS module: from main.rs or mod.rs that is
+        // a sibling file, from foo.rs it is foo/x.rs.
+        let base = join_rel(&module, m);
         push(format!("{base}.rs"));
         push(format!("{base}/mod.rs"));
-    } else {
-        let segs: Vec<&str> = spec.split("::").filter(|s| !s.is_empty()).collect();
-        let first = match segs.first() {
-            Some(s) => *s,
-            None => return Vec::new(),
-        };
-        let (mut base, rest): (String, &[&str]) = match first {
-            // `crate::` is anchored at the crate root, which IS the scan
-            // root, so the base is empty rather than the current dir.
-            "crate" => (String::new(), &segs[1..]),
-            "self" => (dir.to_string(), &segs[1..]),
-            "super" => {
-                let mut climbed = dir.to_string();
-                let mut i = 0;
-                while segs.get(i) == Some(&"super") {
-                    climbed = parent_dir(&climbed);
-                    i += 1;
-                }
-                (climbed, &segs[i..])
-            }
-            _ => return Vec::new(), // an external crate, excluded by design
-        };
-        if base == "." {
-            base = String::new();
+        return candidates;
+    }
+    let segs: Vec<&str> = spec.split("::").filter(|s| !s.is_empty() && *s != "*").collect();
+    let Some(base) = rust_path_base(&segs, &module) else { return candidates };
+    let rest = &segs[segs.iter().take_while(|s| matches!(**s, "crate" | "self" | "super")).count()..];
+    // Longest prefix first: `console::icon_ok` tries console/icon_ok before
+    // console, so a real nested module always wins over a same-named item in
+    // its parent. With nothing left (`use super::*`) the module itself is meant.
+    for take in (0..=rest.len()).rev() {
+        let full = join_rel(&base, &rest[..take].join("/"));
+        if full.is_empty() {
+            continue;
         }
-        // Longest prefix first: `console::icon_ok` tries console/icon_ok
-        // before console, so a real nested module always wins over a
-        // same-named item in its parent.
-        for take in (1..=rest.len()).rev() {
-            let joined = rest[..take].join("/");
-            let full =
-                if base.is_empty() { joined.clone() } else { format!("{base}/{joined}") };
-            push(format!("{full}.rs"));
-            push(format!("{full}/mod.rs"));
-        }
+        push(format!("{full}.rs"));
+        push(format!("{full}/mod.rs"));
     }
     candidates
+}
+
+/// The directory that stands for a file's module. In Rust `self` is the FILE's
+/// module, not its folder: `metrics/halstead.rs` is `metrics::halstead`, so its
+/// `super` is `metrics`. Only `mod.rs`, `main.rs` and `lib.rs` are their folder.
+fn rust_module_dir(from_rel: &str) -> String {
+    let dir = parent_dir(from_rel);
+    let dir = if dir == "." { String::new() } else { dir };
+    let stem = Path::new(from_rel).file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    if matches!(stem, "mod" | "main" | "lib") {
+        dir
+    } else {
+        join_rel(&dir, stem)
+    }
+}
+
+/// Where a `use` path starts: `crate` at the crate root (the scan root),
+/// `self` at this module, each `super` one module up. A bare first segment
+/// (`std`, `clap`) is an external crate and resolves to nothing by design.
+fn rust_path_base(segs: &[&str], module: &str) -> Option<String> {
+    match segs.first().copied()? {
+        "crate" => Some(String::new()),
+        "self" => Some(module.to_string()),
+        "super" => {
+            let mut climbed = module.to_string();
+            for _ in segs.iter().take_while(|s| **s == "super") {
+                climbed = parent_dir(&climbed);
+                if climbed == "." {
+                    climbed = String::new();
+                }
+            }
+            Some(climbed)
+        }
+        _ => None,
+    }
+}
+
+fn join_rel(base: &str, rest: &str) -> String {
+    match (base.is_empty(), rest.is_empty()) {
+        (true, _) => rest.to_string(),
+        (false, true) => base.to_string(),
+        (false, false) => format!("{base}/{rest}"),
+    }
 }
 
 /// C / C++: a quoted include is searched the way a compiler searches it with no

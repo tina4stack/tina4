@@ -14,6 +14,11 @@ pub(crate) const IGNORED_DIRS: &[&str] = &[
     "node_modules", "vendor", ".git", "target", "dist", "build", "__pycache__",
     ".venv", "venv", "coverage", ".next", "out", ".tina4-docs", ".idea", ".pytest_cache",
     ".mypy_cache", ".ruff_cache", "site-packages",
+    // Code somebody else maintains, kept in-tree.
+    "third_party",
+    // Go's fixture directory: the go tool itself ignores it, and it routinely
+    // holds deliberately malformed source that a scan would refuse by name.
+    "testdata",
 ];
 
 /// Build output, not source: a bundled/minified asset that no human maintains.
@@ -34,6 +39,30 @@ pub(crate) fn is_generated_asset(path: &Path) -> bool {
         || name.ends_with(".bundle.js")
         || name.ends_with("-min.js")
         || name.ends_with(".map")
+        || name.starts_with("moc_")
+        || name == "lex.yy.c"
+        || GENERATOR_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
+}
+
+/// Generator output by suffix: protobuf (C++ and Go), bison. Qt's `moc_` prefix
+/// and flex's `lex.yy.c` are matched by name above. `.pb.go` also carries the
+/// "DO NOT EDIT" header that `looks_generated` catches, but the name says so
+/// before the file is read. A list, so a new generator adds no branch.
+const GENERATOR_SUFFIXES: &[&str] = &[".pb.cc", ".pb.h", ".tab.c", ".tab.h", ".pb.go"];
+
+/// Neither a minified bundle nor generator output: source somebody maintains.
+pub(crate) fn looks_hand_written(source: &str) -> bool {
+    !(looks_minified(source) || looks_generated(source))
+}
+
+/// Source a tool wrote, marked the way Go standardised and protoc, stringer,
+/// sqlc and most other generators follow: a line near the top saying
+/// "Code generated ... DO NOT EDIT." Nobody maintains it, so it is not measured.
+pub(crate) fn looks_generated(source: &str) -> bool {
+    source
+        .lines()
+        .take(5)
+        .any(|line| line.contains("Code generated") && line.contains("DO NOT EDIT"))
 }
 
 /// Test/spec and declaration source is useful evidence, but it is not the
@@ -55,7 +84,7 @@ pub(crate) fn is_default_non_production_source(path: &Path) -> bool {
         || name.ends_with("_spec.rb")
         || name.ends_with("test.php")
         || is_c_family_test_name(path)
-        || [".test.ts", ".test.tsx", ".test.js", ".test.jsx", ".spec.ts", ".spec.tsx", ".spec.js", ".spec.jsx"]
+        || [".test.ts", ".test.tsx", ".test.js", ".test.jsx", ".spec.ts", ".spec.tsx", ".spec.js", ".spec.jsx", "_test.go"]
             .iter()
             .any(|suffix| name.ends_with(suffix))
 }
@@ -174,9 +203,18 @@ pub(crate) fn walk_dir(
     let mut items: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
     items.sort();
     for path in items {
+        // Every symlink is skipped. A linked directory: `is_dir` follows the
+        // link, and a link back to a parent would recurse until the path limit,
+        // counting every file many times over on the way. A linked file: the
+        // real file is measured where it lives, and measuring the link as well
+        // counts it twice and reports the pair as a whole-file clone (etcd links
+        // its client examples to the copies in tests/).
+        if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+            continue;
+        }
         if path.is_dir() {
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if name.starts_with('.') || IGNORED_DIRS.contains(&name) {
+            if name.starts_with('.') || IGNORED_DIRS.contains(&name) || name.starts_with("cmake-build-") {
                 continue;
             }
             if is_generated_docs_dir(&path) {

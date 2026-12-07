@@ -70,7 +70,8 @@ pub(crate) fn analyze_source(
         });
     }
 
-    let loc = count_loc(source, lang);
+    let code_lines = code_line_flags(root, source, lang);
+    let loc = code_lines.iter().filter(|c| **c).count();
 
     let mut fn_nodes: Vec<(Node, u32)> = Vec::new();
     collect_functions(root, lang, src, &mut fn_nodes);
@@ -81,13 +82,13 @@ pub(crate) fn analyze_source(
         file_complexity += *cc;
         let start = node.start_position().row;
         let end = node.end_position().row;
-        // Count CODE lines in the function's span, using the same is_code_line
-        // rule as the file-level LOC so the two numbers are comparable.
-        let fn_loc = source
-            .lines()
+        // Count CODE lines in the function's span, from the same flags as the
+        // file-level LOC so the two numbers are comparable.
+        let fn_loc = code_lines
+            .iter()
             .skip(start)
             .take(end.saturating_sub(start) + 1)
-            .filter(|l| is_code_line(l, lang))
+            .filter(|c| **c)
             .count();
         functions.push(FunctionInfo {
             name: function_display_name(*node, lang, src),

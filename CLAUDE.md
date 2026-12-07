@@ -105,13 +105,13 @@ tina4 metrics                    Report code-health top offenders (complexity, l
                                  Tests/specs/declarations are excluded
                                  from production scoring by default. NATIVE +
                                  language-agnostic (ADR-0002, src/metrics.rs): scans SOURCE
-                                 directly for Python/PHP/Ruby/TypeScript+JS/Rust/C/C++ via tree-sitter,
+                                 directly for Python/PHP/Ruby/TypeScript+JS/Rust/C/C++/Go via tree-sitter,
                                  with NO Tina4 project and NO running framework required.
                                  Shared CC/MI formulas and thresholds are locked against the
                                  retired Python engine on scope-neutral source. Nested callable
-                                 boundaries are parity-locked across all seven languages.
+                                 boundaries are parity-locked across all eight languages.
                                  DRY: cross-file duplicate detection via AST-shape hashing
-                                 (Baxter-style), language-agnostic so it covers all seven
+                                 (Baxter-style), language-agnostic so it covers all eight
                                  languages through one code path. Finds Type-1 (exact)
                                  clones plus consistent identifier and numeric/boolean
                                  literal renaming (Type-2); comments are ignored. JSON
@@ -317,7 +317,7 @@ binary via `which::which("claude")` and — because on Windows `claude` is a
 - grass: SCSS compiler
 - which: Binary lookup
 - ctrlc: Signal handling
-- tree-sitter + tree-sitter-python / -php / -ruby / -typescript / -rust / -c / -cpp: real
+- tree-sitter + tree-sitter-python / -php / -ruby / -typescript / -rust / -c / -cpp / -go: real
   per-language AST parsing for the native `tina4 metrics` engine (ADR-0002,
   src/metrics.rs). These grammar crates add ~6MB to the release binary (the C
   parsers); accepted for accurate cross-language complexity/MI. Core frameworks
@@ -333,6 +333,11 @@ binary via `which::which("claude")` and — because on Windows `claude` is a
   before being wired in: 3.77% of lines in a parse-error region, 0.37% in the
   files the parse-health guard accepts (plan/metrics-c-cpp.md). `.c` uses the C
   grammar; `.h`/`.hpp`/`.cpp`/`.cc`/`.cxx` the C++ one; gpre `.epp` is not claimed.
+  `-go` (MIT, ABI 14, +0.21MB: 15.03MB -> 15.24MB, Windows x64 release) claims `.go`. Coupling is per package: an
+  import resolves through go.mod's `module` line to every non-test `.go` file in
+  that directory; `_test.go` is test source, `testdata/` is never scanned, `.pb.go`
+  is generated. Parse damage on a real Go corpus is NOT yet measured - none was
+  available when it landed (plan/metrics-go.md).
 
 ## Links
 

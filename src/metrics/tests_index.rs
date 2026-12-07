@@ -66,37 +66,55 @@ pub(crate) fn build_test_index(root: &str) -> TestIndex {
         let p = Path::new(root);
         if p.is_file() { p.parent().map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")) } else { p.to_path_buf() }
     };
-    // Search cwd and up to 5 ancestors of the scan root for test dirs.
-    let mut roots: Vec<PathBuf> = vec![PathBuf::from(".")];
+    // Test dirs in the scan root and up to 5 of its ancestors. Not the working
+    // directory: scanning another tree from here must not let this tree's tests
+    // mark that tree's files as tested.
+    // Absolute first: a relative `src` has no parent to walk up to.
+    let base = fs::canonicalize(&base).unwrap_or(base);
+    let mut roots: Vec<PathBuf> = Vec::new();
     let mut cur = base.clone();
     for _ in 0..6 {
         roots.push(cur.clone());
         match cur.parent() {
-            Some(p) if p != cur => cur = p.to_path_buf(),
+            Some(p) if p != cur && !p.as_os_str().is_empty() => cur = p.to_path_buf(),
             _ => break,
         }
     }
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    let mut add_files = |index: &mut TestIndex, files: Vec<PathBuf>| {
+        for f in files {
+            let key = fs::canonicalize(&f).unwrap_or_else(|_| f.clone());
+            if seen.insert(key) {
+                if let Ok(c) = fs::read_to_string(&f) {
+                    index.add(&f, c);
+                }
+            }
+        }
+    };
     for r in roots {
         for td in ["tests", "test", "spec"] {
             let dir = r.join(td);
             if dir.is_dir() {
                 let mut tf = Vec::new();
                 walk_dir(&dir, &mut tf, &[], true);
-                for f in tf {
-                    if let Ok(c) = fs::read_to_string(&f) {
-                        index.add(&f, c);
-                    }
-                }
+                add_files(&mut index, tf);
             }
         }
     }
+    // Tests that sit beside the code: Go's `x_test.go`, GoogleTest's
+    // `foo_test.cc` next to `foo.cc`, a colocated `x.test.ts`. They are not in
+    // any test dir, so without this every such module reads as untested.
+    let mut beside = Vec::new();
+    walk_dir(&base, &mut beside, &[], true);
+    beside.retain(|f| is_default_non_production_source(f));
+    add_files(&mut index, beside);
     index
 }
 
 /// A function or method that is not inside another function or a class: the
 /// names a test would call directly. A Ruby `module` is a namespace, not a class.
 fn is_top_level_callable(node: Node, lang: Lang) -> bool {
-    if !node.is_named() || !is_function_node(node.kind(), lang) {
+    if !is_free_callable(node, lang) {
         return false;
     }
     let mut parent = node.parent();
@@ -112,12 +130,55 @@ fn is_top_level_callable(node: Node, lang: Lang) -> bool {
     true
 }
 
+/// A callable that is not a member of a type. A Go method is declared at the
+/// top level but belongs to its receiver type, and its short name (`String`,
+/// `Close`) collides constantly; the receiver type is already a declared name.
+fn is_free_callable(node: Node, lang: Lang) -> bool {
+    let go_method = lang == Lang::Go && node.kind() == "method_declaration";
+    node.is_named() && is_function_node(node.kind(), lang) && !go_method
+}
+
 /// A type this file declares. `struct foo *p;` is a struct_specifier with no
 /// body: a REFERENCE to a type declared elsewhere, so it must not read as this
 /// file declaring it.
 fn declares_type(node: Node, lang: Lang) -> bool {
     is_type_decl_node(node.kind(), lang)
         && !(lang.is_c_family() && node.child_by_field_name("body").is_none())
+}
+
+/// The name a test could reference this node by, if it declares one.
+fn reference_name(node: Node, lang: Lang, src: &[u8]) -> Option<String> {
+    if lang.is_c_family() && node.kind() == "type_definition" {
+        // `typedef struct { .. } Point;` is how C names a type: the name is the
+        // declarator, and the struct inside has no name of its own.
+        return node
+            .child_by_field_name("declarator")
+            .filter(|d| d.kind() == "type_identifier")
+            .and_then(|d| d.utf8_text(src).ok())
+            .map(str::to_string);
+    }
+    if !(declares_type(node, lang) || is_top_level_callable(node, lang)) {
+        return None;
+    }
+    let name = node_name(node, src)?;
+    if lang.is_c_family() && is_c_private_function(node, &name, src) {
+        return None;
+    }
+    Some(name)
+}
+
+/// `main` and file-local `static` functions are not something a test calls by
+/// name. `main` in particular appears in every C test program, so counting it
+/// marked any main.c as tested.
+fn is_c_private_function(node: Node, name: &str, src: &[u8]) -> bool {
+    if node.kind() != "function_definition" {
+        return false;
+    }
+    let mut cursor = node.walk();
+    let is_static = node.children(&mut cursor).any(|c| {
+        c.kind() == "storage_class_specifier" && c.utf8_text(src).is_ok_and(|t| t == "static")
+    });
+    is_static || name == "main"
 }
 
 /// Publicly referenceable names declared by this source file.
@@ -136,10 +197,8 @@ pub(crate) fn declared_reference_names(source: &str, lang: Lang) -> Vec<String> 
     let mut names = Vec::new();
     let mut stack = vec![tree.root_node()];
     while let Some(node) = stack.pop() {
-        if declares_type(node, lang) || is_top_level_callable(node, lang) {
-            if let Some(name) = node_name(node, bytes) {
-                names.push(name);
-            }
+        if let Some(name) = reference_name(node, lang, bytes) {
+            names.push(name);
         }
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {

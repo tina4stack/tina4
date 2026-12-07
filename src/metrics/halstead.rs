@@ -287,7 +287,39 @@ pub(crate) fn c_is_operand_leaf(kind: &str) -> bool {
     )
 }
 
+/// Go leaf kinds the shared list misses, gated on the language like Rust's and
+/// C's so no other language's volume moves. A string literal's body is its own
+/// `*_content` leaf (the quotes are anonymous tokens), `iota` is a named leaf,
+/// and a qualified call `fmt.Println` names its package with `package_identifier`.
+pub(crate) fn go_is_operand_leaf(kind: &str) -> bool {
+    matches!(
+        kind,
+        "int_literal"
+            | "float_literal"
+            | "imaginary_literal"
+            | "rune_literal"
+            | "interpreted_string_literal_content"
+            | "raw_string_literal_content"
+            | "field_identifier"
+            | "package_identifier"
+            | "label_name"
+            | "iota"
+    )
+}
+
+/// Go's operator tokens the shared list lacks. Gated rather than shared: `...`
+/// is also TypeScript's spread and PHP's variadic, and adding it to the shared
+/// list would have moved those languages' volumes.
+const GO_OPERATOR_TOKENS: &[&str] = &[":=", "<-", "&^", "&^=", "..."];
+
+fn is_operator_token(kind: &str, lang: Lang) -> bool {
+    GENERIC_OPERATOR_TOKENS.contains(&kind) || (lang == Lang::Go && GO_OPERATOR_TOKENS.contains(&kind))
+}
+
 pub(crate) fn generic_is_operand_leaf(kind: &str, lang: Lang) -> bool {
+    if lang == Lang::Go && go_is_operand_leaf(kind) {
+        return true;
+    }
     if lang == Lang::Rust && rust_is_operand_leaf(kind) {
         return true;
     }
@@ -331,7 +363,7 @@ pub(crate) fn generic_halstead(
         if node.named_child_count() == 0 && generic_is_operand_leaf(kind, lang) {
             operands.add(node.utf8_text(src).unwrap_or("").chars().take(50).collect::<String>());
         }
-    } else if GENERIC_OPERATOR_TOKENS.contains(&kind) {
+    } else if is_operator_token(kind, lang) {
         operators.add(kind);
     }
     let mut c = node.walk();

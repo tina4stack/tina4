@@ -24,6 +24,7 @@ pub(crate) enum Lang {
     // node kinds the engine reads are named the same in both grammars.
     C,
     Cpp,
+    Go,
 }
 
 impl Lang {
@@ -44,6 +45,7 @@ impl Lang {
             // SQL, not C++, and would be measured as rubble.
             "c" => Some(Lang::C),
             "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx" | "h" => Some(Lang::Cpp),
+            "go" => Some(Lang::Go),
             _ => None,
         }
     }
@@ -57,6 +59,7 @@ impl Lang {
             Lang::Rust => tree_sitter_rust::LANGUAGE.into(),
             Lang::C => tree_sitter_c::LANGUAGE.into(),
             Lang::Cpp => tree_sitter_cpp::LANGUAGE.into(),
+            Lang::Go => tree_sitter_go::LANGUAGE.into(),
         }
     }
 
@@ -111,10 +114,58 @@ pub(crate) fn is_code_line(line: &str, lang: Lang) -> bool {
         // in the worst file, never enough to move an MI band.
         // C and C++ use the same comment shapes and carry the same `*ptr = x;`
         // limitation. Preprocessor lines (`#include`, `#ifdef`) are code.
-        Lang::Ts | Lang::Rust | Lang::C | Lang::Cpp => !(t.starts_with("//") || t.starts_with("/*") || t.starts_with('*')),
+        // Go has exactly the C comment shapes (`//`, `/* */`), so the same rule.
+        Lang::Ts | Lang::Rust | Lang::C | Lang::Cpp | Lang::Go => !(t.starts_with("//") || t.starts_with("/*") || t.starts_with('*')),
     }
 }
 
+/// LOC for a whole source string. The analyser has the tree already and uses
+/// `code_line_flags` directly; this parses its own, for the tests.
+#[cfg(test)]
 pub(crate) fn count_loc(source: &str, lang: Lang) -> usize {
-    source.lines().filter(|l| is_code_line(l, lang)).count()
+    let mut parser = tree_sitter::Parser::new();
+    let tree = parser
+        .set_language(&lang.tree_sitter_language())
+        .ok()
+        .and_then(|_| parser.parse(source, None));
+    match tree {
+        Some(tree) => code_line_flags(tree.root_node(), source, lang).iter().filter(|c| **c).count(),
+        None => source.lines().filter(|l| is_code_line(l, lang)).count(),
+    }
+}
+
+/// Which lines are code, one flag per line of `source`.
+///
+/// Python and Ruby keep the line rule above, byte for byte what metrics.py
+/// counts. The brace languages ask the parser instead: a line is code when a
+/// token that is not part of a comment sits on it. The prefix rule could not
+/// see that the middle of a `/* ... */` block is comment when its lines do not
+/// start with `*` (a licence header counted as code), and it read a line that
+/// starts with a dereference, `*p = 1;`, as a comment.
+pub(crate) fn code_line_flags(root: tree_sitter::Node, source: &str, lang: Lang) -> Vec<bool> {
+    if matches!(lang, Lang::Python | Lang::Ruby) {
+        return source.lines().map(|l| is_code_line(l, lang)).collect();
+    }
+    let lines: Vec<&str> = source.lines().collect();
+    let mut flags = vec![false; lines.len()];
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        if node.kind().contains("comment") {
+            continue;
+        }
+        if node.child_count() == 0 {
+            if node.start_byte() < node.end_byte() {
+                let last = node.end_position().row.min(flags.len().saturating_sub(1));
+                // A token spanning rows (a multi-line string) covers its blank
+                // rows too, and a blank row is never code.
+                for row in node.start_position().row..=last {
+                    flags[row] = !lines[row].trim().is_empty();
+                }
+            }
+            continue;
+        }
+        let mut cursor = node.walk();
+        stack.extend(node.children(&mut cursor));
+    }
+    flags
 }

@@ -8,7 +8,7 @@
 //
 // Scans SOURCE directly — per file LOC, cyclomatic complexity (McCabe),
 // maintainability index (Radon/Microsoft), efferent coupling, function count —
-// for Python / PHP / Ruby / TypeScript+JS / Rust / C / C++, with NO Tina4 project and NO
+// for Python / PHP / Ruby / TypeScript+JS / Rust / C / C++ / Go, with NO Tina4 project and NO
 // running framework required. Replaces the four per-framework metrics modules
 // and, for the first time, covers the frontend (tina4-js .ts) and arbitrary
 // non-framework code.
@@ -21,6 +21,9 @@
 // C and C++ came after Rust, measured first against the Firebird engine source
 // the same way Pascal was (plan/metrics-c-cpp.md): 3.77% of lines damaged against
 // Pascal's 51.5%, and the parse-health guard refuses the files that do not parse.
+//
+// Go came after C and C++ (plan/metrics-go.md). Its coupling is per package: an
+// import names a directory, resolved through go.mod, not a file.
 //
 // Pascal / Delphi is deliberately ABSENT. The only published grammar crate
 // cannot parse Delphi 10.3+ inline loop variables, which puts 51.5% of the real
@@ -38,7 +41,9 @@ use serde::{Deserialize, Serialize};
 use tree_sitter::{Node, Parser};
 
 mod lang;
-use lang::{Lang, count_loc, is_code_line, maintainability_index, round_dp};
+use lang::{Lang, code_line_flags, maintainability_index, round_dp};
+#[cfg(test)]
+use lang::count_loc;
 
 
 // ── Per-file result ──────────────────────────────────────────────────────────
@@ -152,8 +157,13 @@ fn regression_reasons(delta: &RunDelta) -> Vec<String> {
                 f.path, f.offenders_after, f.worst_cc_after
             ));
         } else {
+            let worse = match (&f.metrics_before, &f.metrics_after) {
+                (Some(b), Some(a)) => worsened_marks(b, a),
+                _ => Vec::new(),
+            };
+            let named = if worse.is_empty() { String::new() } else { format!(" - new or worse: {}", worse.join(", ")) };
             reasons.push(format!(
-                "{}  offenders {}->{}, worst CC {}->{}",
+                "{}  offenders {}->{}, worst CC {}->{}{named}",
                 f.path, f.offenders_before, f.offenders_after, f.worst_cc_before, f.worst_cc_after
             ));
         }
@@ -733,6 +743,331 @@ pub fn sub(a: i32, b: i32) -> i32 {
         assert!(!names.iter().any(|n| n == "int"), "the return type is not a name: {names:?}");
     }
 
+    // ---- Go (plan/metrics-go.md) ----------------------------------------------
+
+    fn analyze_go(src: &str) -> (FileMetrics, Vec<FunctionInfo>) {
+        let (fm, fns, _specs) = measured(Lang::Go, src, "t.go", false);
+        (fm, fns)
+    }
+
+    fn go_names(src: &str) -> Vec<String> {
+        analyze_go(src).1.into_iter().map(|f| f.name).collect()
+    }
+
+    /// Halstead volume of a Go file body, refusing to compare a misparse.
+    fn go_volume(body: &str) -> f64 {
+        let (fm, _) = analyze_go(&format!("package p\n\n{body}\n"));
+        assert_eq!(fm.parse_health, 1.0, "{body}");
+        fm.halstead_volume
+    }
+
+    #[test]
+    fn go_grammar_loads_on_this_runtime() {
+        // tree-sitter-go 0.23.4 is an ABI 14 grammar; some 0.23 / 0.24 grammars
+        // are ABI 15 and do not load on older runtimes. Prove it on this one.
+        let language = Lang::Go.tree_sitter_language();
+        let abi = language.abi_version();
+        assert!(
+            (tree_sitter::MIN_COMPATIBLE_LANGUAGE_VERSION..=tree_sitter::LANGUAGE_VERSION).contains(&abi),
+            "grammar ABI {abi} outside the runtime's range"
+        );
+        let mut parser = Parser::new();
+        parser.set_language(&language).expect("the Go grammar must load");
+        let src = "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"hi\")\n}\n";
+        let tree = parser.parse(src, None).unwrap();
+        assert_eq!(tree.root_node().kind(), "source_file");
+        assert_eq!(parse_health(tree.root_node(), src.lines().count()), 1.0);
+    }
+
+    #[test]
+    fn go_extension_is_claimed() {
+        assert_eq!(Lang::from_path(Path::new("server.go")), Some(Lang::Go));
+        assert_eq!(Lang::from_path(Path::new("MAIN.GO")), Some(Lang::Go), "case-insensitive");
+        assert_eq!(Lang::from_path(Path::new("go.mod")), None, "go.mod is not source");
+        assert_eq!(Lang::from_path(Path::new("go.sum")), None);
+    }
+
+    #[test]
+    fn go_complexity_counts_every_decision_kind_once() {
+        // 1 + if + && + else-if + || + C-style for + range for + bare for
+        //   + `case 1, 2:` (ONE clause) + `case 3:` + type case + two select
+        //   cases = 13. The three `default:` clauses, goto, defer, go and
+        //   fallthrough are not decisions. The closure's `if` is the closure's.
+        let src = "package p\n\nfunc f(x int, ch chan int) int {\n\tg := func(y int) int {\n\t\tif y > 0 {\n\t\t\treturn 1\n\t\t}\n\t\treturn 0\n\t}\n\tif x > 0 && x < 10 {\n\t} else if x < 0 || x == -1 {\n\t} else {\n\t}\n\tfor i := 0; i < x; i++ {\n\t}\n\tfor _, v := range []int{1} {\n\t\t_ = v\n\t}\n\tfor {\n\t\tbreak\n\t}\n\tswitch x {\n\tcase 1, 2:\n\t\tfallthrough\n\tcase 3:\n\tdefault:\n\t}\n\tswitch v := any(x).(type) {\n\tcase int:\n\t\t_ = v\n\tdefault:\n\t}\n\tselect {\n\tcase v := <-ch:\n\t\t_ = v\n\tcase ch <- 1:\n\tdefault:\n\t}\n\tgoto L\nL:\n\tdefer close(ch)\n\treturn g(x)\n}\n";
+        let (fm, fns) = analyze_go(src);
+        assert_eq!(fm.parse_health, 1.0);
+        assert_eq!(fm.functions, 2, "{fns:?}");
+        assert_eq!(cc_of(&fns, "f"), 13, "{fns:?}");
+        assert_eq!(cc_of(&fns, "g"), 2, "the closure is its own callable and owns its if");
+        assert_eq!(fm.complexity, 15);
+    }
+
+    #[test]
+    fn a_go_case_list_is_one_branch_where_c_case_labels_are_two() {
+        // The documented difference: Go's `case 1, 2:` is one clause with one
+        // body (no implicit fall-through), C's `case 1: case 2:` is two labels.
+        let go = "package p\n\nfunc f(x int) int {\n\tswitch x {\n\tcase 1, 2:\n\t\treturn 1\n\t}\n\treturn 0\n}\n";
+        assert_eq!(cc_of(&analyze_go(go).1, "f"), 2);
+        let c = "int f(int x) {\n  switch (x) { case 1: case 2: return 1; }\n  return 0;\n}\n";
+        assert_eq!(cc_of(&measured(Lang::C, c, "t.c", false).1, "f"), 3);
+        // A go statement and a bare block add nothing.
+        let flat = "package p\n\nfunc f() {\n\tgo work()\n\t{\n\t\twork()\n\t}\n}\n";
+        assert_eq!(cc_of(&analyze_go(flat).1, "f"), 1);
+    }
+
+    #[test]
+    fn go_methods_are_named_for_their_receiver_type() {
+        let src = "package p\n\ntype Box[T any] struct{ v T }\n\ntype Shape interface {\n\tArea() float64\n}\n\nfunc (b *Box[T]) Get() T { return b.v }\n\nfunc (s Square) Area() float64 { return 1 }\n\nfunc (*Store) Reset() {}\n\nfunc (m Map[K, V]) Len() int { return 0 }\n\nfunc New() *Store { return nil }\n";
+        // `Area() float64` in the interface is a signature, not a function.
+        assert_eq!(go_names(src), ["(*Box).Get", "Square.Area", "(*Store).Reset", "Map.Len", "New"]);
+    }
+
+    #[test]
+    fn go_closures_take_the_name_they_are_bound_to() {
+        let src = "package p\n\nvar handler = func() {}\n\nfunc f() {\n\tg := func() {}\n\tvar h = func() {}\n\tvar k func()\n\tk = func() {}\n\ta, b := 1, func() {}\n\tgo func() {}()\n\t_, _, _, _, _ = g, h, k, a, b\n}\n";
+        let names = go_names(src);
+        assert_eq!(names, ["handler", "f", "g", "h", "k", "b", "(anonymous)"]);
+    }
+
+    #[test]
+    fn go_literals_selectors_and_packages_are_halstead_operands() {
+        let vol = go_volume;
+        // Each pair differs only in whether two operands of the kind are
+        // distinct: if the kind were not an operand the volumes would be equal.
+        for (kind, distinct, same) in [
+            ("int_literal", "func f() int { return 1 + 2 }", "func f() int { return 1 + 1 }"),
+            ("float_literal", "func f() float64 { return 1.5 + 2.5 }", "func f() float64 { return 1.5 + 1.5 }"),
+            ("imaginary_literal", "func f() complex128 { return 1i + 2i }", "func f() complex128 { return 1i + 1i }"),
+            ("rune_literal", "func f() rune { return 'a' + 'b' }", "func f() rune { return 'a' + 'a' }"),
+            ("string content", "func f() string { return \"a\" + \"b\" }", "func f() string { return \"a\" + \"a\" }"),
+            ("raw string content", "func f() string { return `a` + `b` }", "func f() string { return `a` + `a` }"),
+            ("field_identifier", "func f(s S) int { return s.a + s.b }", "func f(s S) int { return s.a + s.a }"),
+            ("package_identifier", "var a fmt.Stringer\nvar b io.Reader", "var a fmt.Stringer\nvar b fmt.Reader"),
+            ("label_name", "func f() {\n\tgoto A\nA:\n\tgoto B\nB:\n}", "func f() {\n\tgoto A\nA:\n\tgoto A\nA:\n}"),
+        ] {
+            assert!(vol(distinct) > vol(same), "{kind}: distinct operands must raise n2");
+        }
+        // `iota` against a literal: equal only if `iota` is an operand.
+        assert_eq!(vol("const (\n\ta = iota\n)"), vol("const (\n\ta = 7\n)"), "iota is an operand");
+    }
+
+    #[test]
+    fn go_operators_are_halstead_operators() {
+        let vol = go_volume;
+        // Each pair swaps one Go operator for a shared one with the same
+        // operands: equal only if the Go operator is counted.
+        for (op, go, shared) in [
+            (":=", "func f(x int) { y := x }", "func f(x int) { y = x }"),
+            ("<-", "func f(c chan int, x int) { c <- x }", "func f(c chan int, x int) { c = x }"),
+            ("&^", "func f(x, y int) int { return x &^ y }", "func f(x, y int) int { return x | y }"),
+            ("&^=", "func f(x, y int) { x &^= y }", "func f(x, y int) { x |= y }"),
+        ] {
+            assert_eq!(vol(go), vol(shared), "{op} must count as an operator");
+        }
+        // `...` against nothing: more operators, same operands.
+        assert!(vol("func f(x ...int) { g(x...) }") > vol("func f(x []int) { g(x) }"), "... must count");
+    }
+
+    #[test]
+    fn go_comment_lines_are_not_code() {
+        let src = "// Package p does things.\npackage p\n\n/* block\n * continuation\n */\nfunc f() int { return 1 } // trailing\n";
+        assert_eq!(count_loc(src, Lang::Go), 2, "the package clause and the function");
+    }
+
+    #[test]
+    fn go_mod_module_line_is_read_as_written() {
+        assert_eq!(go_mod_module_path("module example.com/app\n\ngo 1.22\n").as_deref(), Some("example.com/app"));
+        assert_eq!(go_mod_module_path("// c\nmodule \"example.com/q\" // why\n").as_deref(), Some("example.com/q"));
+        assert_eq!(go_mod_module_path("modules x\n"), None, "a different word is not the directive");
+        assert_eq!(go_mod_module_path("go 1.22\n"), None);
+    }
+
+    #[test]
+    fn go_imports_resolve_per_package_against_go_mod() {
+        let (report, dir) = scan_temp(
+            "go_imports",
+            &[
+                ("go.mod", "module example.com/app\n\ngo 1.22\n"),
+                (
+                    "cmd/main.go",
+                    "package main\n\nimport (\n\t\"fmt\"\n\tdb \"example.com/app/internal/db\"\n\t\"example.com/app/util\"\n\t\"example.com/app/missing\"\n\t\"github.com/acme/lib\"\n)\n\nfunc main() { fmt.Println(db.Open(), util.X) }\n",
+                ),
+                ("internal/db/conn.go", "package db\n\nfunc Open() int { return 1 }\n"),
+                ("internal/db/query.go", "package db\n\nfunc Query() int { return 2 }\n"),
+                ("internal/db/conn_test.go", "package db\n\nimport \"testing\"\n\nfunc TestOpen(t *testing.T) { Open() }\n"),
+                ("util/util.go", "package util\n\nvar X = 1\n"),
+                // A module directory named like a stdlib package: `fmt` above is
+                // still the standard library, not this.
+                ("fmt/fmt.go", "package fmt\n\nvar Y = 1\n"),
+            ],
+        );
+        let main = report.files.iter().find(|f| f.path == "cmd/main.go").expect("main.go measured");
+        assert_eq!(main.dep_count, 5, "every import, as written");
+        let edges = &report.dependency_graph["cmd/main.go"];
+        assert_eq!(edges, &["internal/db/conn.go", "internal/db/query.go", "util/util.go"], "one edge per non-test file of each internal package");
+        assert_eq!(main.coupling_efferent, 3);
+        let conn = report.files.iter().find(|f| f.path == "internal/db/conn.go").unwrap();
+        assert_eq!(conn.coupling_afferent, 1, "every file of the imported package is depended on");
+        assert!(report.dependency_graph["internal/db/conn_test.go"].is_empty(), "stdlib `testing` is external");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn go_imports_resolve_from_a_scan_root_below_go_mod() {
+        let dir = std::env::temp_dir().join(format!("tina4_go_subroot_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("internal/store")).unwrap();
+        fs::write(dir.join("go.mod"), "module app\n").unwrap();
+        let scan = dir.join("internal");
+        let root = go_scan_import_root(scan.to_str().unwrap());
+        assert_eq!(root.as_deref(), Some("app/internal"), "module path plus the offset below go.mod");
+        assert_eq!(go_package_dir("app/internal/store", "app/internal").as_deref(), Some("store"));
+        assert_eq!(go_package_dir("app/internalx/store", "app/internal"), None, "a prefix must end at a segment");
+        assert_eq!(go_package_dir("app", "app/internal"), None, "outside the scan");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn go_imports_resolve_across_every_module_of_a_workspace() {
+        // No go.mod at the root, only a go.work: three modules import each
+        // other by module path, the way etcd's 14 do.
+        let (report, dir) = scan_temp(
+            "go_work",
+            &[
+                ("go.work", "go 1.22\n\nuse (\n\t./app\n\t./srv\n\t./api\n)\n"),
+                ("app/go.mod", "module example.com/app\n"),
+                (
+                    "app/main.go",
+                    "package main\n\nimport (\n\t\"example.com/app/server/v3/store\"\n\t\"example.com/api/types\"\n\t\"example.com/app/util\"\n)\n\nfunc main() { store.S(); types.T(); util.U() }\n",
+                ),
+                ("app/util/u.go", "package util\n\nfunc U() {}\n"),
+                // The module path is not the directory name: only the nested
+                // go.mod says where `example.com/app/server/v3` lives, and as
+                // the longer prefix it wins over `example.com/app`.
+                ("srv/go.mod", "module example.com/app/server/v3\n"),
+                ("srv/store/s.go", "package store\n\nfunc S() {}\n"),
+                ("api/go.mod", "module example.com/api\n"),
+                ("api/types/t.go", "package types\n\nfunc T() {}\n"),
+                // A test-fixture module declaring the same path as a real
+                // package, as consul's proto-gen-rpc-glue e2e does: app's own
+                // util must still win for app's own imports.
+                ("tools/e2e/util/go.mod", "module example.com/app/util\n"),
+                ("tools/e2e/util/stub.go", "package util\n\nfunc U() {}\n"),
+            ],
+        );
+        assert_eq!(
+            report.dependency_graph["app/main.go"],
+            ["api/types/t.go", "app/util/u.go", "srv/store/s.go"],
+            "an import into each module resolves, and a module's own package beats a stub of the same path"
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn go_standard_library_imports_resolve_inside_goroot_src() {
+        // GOROOT/src is `module std`: `net/url` is the directory net/url. Its
+        // `cmd` tree is a module of its own.
+        let (report, dir) = scan_temp(
+            "go_std",
+            &[
+                ("go.mod", "module std\n"),
+                ("net/http/h.go", "package http\n\nimport (\n\t\"fmt\"\n\t\"net/url\"\n)\n\nvar _ = fmt.X + url.Y\n"),
+                ("net/url/u.go", "package url\n\nvar Y = 1\n"),
+                ("fmt/print.go", "package fmt\n\nvar X = 1\n"),
+                ("cmd/go.mod", "module cmd\n"),
+                ("cmd/go/main.go", "package main\n\nimport \"cmd/internal/obj\"\n\nfunc main() { obj.O() }\n"),
+                ("cmd/internal/obj/o.go", "package obj\n\nfunc O() {}\n"),
+            ],
+        );
+        assert_eq!(report.dependency_graph["net/http/h.go"], ["fmt/print.go", "net/url/u.go"]);
+        assert_eq!(report.dependency_graph["cmd/go/main.go"], ["cmd/internal/obj/o.go"]);
+        let url = report.files.iter().find(|f| f.path == "net/url/u.go").unwrap();
+        assert_eq!(url.coupling_afferent, 1);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn go_imports_without_a_go_mod_stay_external() {
+        // No module path, no way to tell this tree's packages from a dependency.
+        let (report, dir) = scan_temp(
+            "go_nomod",
+            &[
+                ("main.go", "package main\n\nimport \"example.com/app/util\"\n\nfunc main() { util.F() }\n"),
+                ("util/util.go", "package util\n\nfunc F() {}\n"),
+            ],
+        );
+        let main = report.files.iter().find(|f| f.path == "main.go").unwrap();
+        assert_eq!(main.dep_count, 1);
+        assert_eq!(main.coupling_efferent, 0, "{:?}", report.dependency_graph);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn go_tests_testdata_and_protobuf_output_are_not_production() {
+        assert!(is_default_non_production_source(Path::new("store/store_test.go")));
+        assert!(!is_default_non_production_source(Path::new("store/store.go")));
+        assert!(!is_default_non_production_source(Path::new("store/contest.go")), "only the _test suffix");
+        assert!(is_generated_asset(Path::new("api/v1/user.pb.go")));
+        assert!(!is_generated_asset(Path::new("api/v1/user.go")));
+        let dir = std::env::temp_dir().join(format!("tina4_go_testdata_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("parser/testdata")).unwrap();
+        fs::write(dir.join("parser/parse.go"), "package parser\n").unwrap();
+        fs::write(dir.join("parser/testdata/broken.go"), "package (((\n").unwrap();
+        let (files, _root) = resolve_targets(dir.to_str(), &[], false).unwrap();
+        let names: Vec<String> = files.iter().map(|f| rel_display(f, dir.to_str().unwrap())).collect();
+        assert_eq!(names, ["parser/parse.go"], "testdata/ is fixtures, never scanned");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn go_types_and_functions_are_reference_names_but_methods_are_not() {
+        let src = "package store\n\ntype Store struct{}\n\ntype Reader interface{ Read() }\n\ntype Celsius float64\n\ntype ID = string\n\nfunc NewStore() *Store { return nil }\n\nfunc (s *Store) Close() {}\n\nvar hook = func() {}\n";
+        let mut names = declared_reference_names(src, Lang::Go);
+        names.sort();
+        assert_eq!(names, ["Celsius", "ID", "NewStore", "Reader", "Store"], "`Close` and `Read` collide everywhere");
+    }
+
+    #[test]
+    fn a_go_test_beside_its_package_marks_it_tested() {
+        let (report, dir) = scan_temp(
+            "go_beside",
+            &[
+                ("store/store.go", "package store\n\ntype Store struct{}\n\nfunc NewStore() *Store { return &Store{} }\n"),
+                // Named for no file: Go tests are per package, so this is found
+                // by the type and constructor it names, not by its file name.
+                ("store/api_test.go", "package store\n\nimport \"testing\"\n\nfunc TestNew(t *testing.T) {\n\tif NewStore() == nil {\n\t\tt.Fatal(\"nil\")\n\t}\n}\n"),
+                ("store/lonely.go", "package store\n\nfunc lonelyValue() int { return 7 }\n"),
+            ],
+        );
+        let tested = |name: &str| report.files.iter().find(|f| f.path.ends_with(name)).map(|f| f.has_referencing_test);
+        assert_eq!(tested("store/store.go"), Some(true));
+        assert_eq!(tested("store/lonely.go"), Some(false), "the control: nothing names it");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn go_string_bodies_shape_a_clone_and_number_literals_do_not() {
+        let hash = |src: &str| {
+            let mut parser = Parser::new();
+            parser.set_language(&Lang::Go.tree_sitter_language()).unwrap();
+            let tree = parser.parse(src, None).unwrap();
+            collect_fragments(tree.root_node(), 0, src.as_bytes(), &mut Vec::new()).0
+        };
+        let base = "package p\n\nfunc f() string { return \"alpha\" + `raw one` }\n";
+        let renamed = "package p\n\nfunc g() string { return \"alpha\" + `raw one` }\n";
+        assert_eq!(hash(base), hash(renamed), "the control: a rename is invisible");
+        let text = "package p\n\nfunc f() string { return \"bravo\" + `raw one` }\n";
+        let raw = "package p\n\nfunc f() string { return \"alpha\" + `raw two` }\n";
+        assert_ne!(hash(base), hash(text), "a different string body is different data");
+        assert_ne!(hash(base), hash(raw), "a different raw string body is different data");
+        assert_eq!(
+            hash("package p\n\nvar n = 1\n"),
+            hash("package p\n\nvar n = 2\n"),
+            "a same-kind number change is still a Type-2 clone"
+        );
+    }
+
     #[test]
     fn rust_inline_cfg_test_module_counts_as_tested() {
         // Rust puts unit tests inside the file. Every stage of module_has_tests
@@ -887,6 +1222,7 @@ pub fn sub(a: i32, b: i32) -> i32 {
             (Lang::Ts, "function register(items: number[]) {\n  const first = (x: number) => x ? 1 : 0;\n  const second = (x: number) => x ? 2 : 0;\n  return first(items[0]) + second(items[0]);\n}\n"),
             (Lang::Rust, "fn register(items: Vec<i32>) -> i32 {\n  let first = |x: i32| if x > 0 { 1 } else { 0 };\n  let second = |x: i32| if x > 0 { 2 } else { 0 };\n  first(items[0]) + second(items[0])\n}\n"),
             (Lang::Cpp, "int register_items(const int* items) {\n  auto first = [](int x) { return x ? 1 : 0; };\n  auto second = [](int x) { return x ? 2 : 0; };\n  return first(items[0]) + second(items[0]);\n}\n"),
+            (Lang::Go, "package p\n\nfunc register(items []int) int {\n\tfirst := func(x int) int { if x > 0 { return 1 }; return 0 }\n\tsecond := func(x int) int { if x > 0 { return 2 }; return 0 }\n\treturn first(items[0]) + second(items[0])\n}\n"),
         ];
         for (lang, source) in cases {
             let (_metrics, functions, _imports) = measured(lang, source, "scope", true);
@@ -1715,7 +2051,7 @@ impl Config {
     /// A real, multi-branch function per language. Long enough to have
     /// decisions, functions and MI worth reporting, so "it still reports" means
     /// something.
-    const HEALTHY: [(&str, &str, &str); 7] = [
+    const HEALTHY: [(&str, &str, &str); 8] = [
         (
             "python", "ok.py",
             "def classify(value, limit):\n    if value is None:\n        return 'none'\n    if value > limit:\n        return 'high'\n    elif value < 0:\n        return 'negative'\n    return 'ok'\n\n\ndef total(rows):\n    out = 0\n    for row in rows:\n        if row:\n            out += row\n    return out\n",
@@ -1743,6 +2079,10 @@ impl Config {
         (
             "cpp", "ok.cpp",
             "#include <vector>\n\nnamespace app {\nconst char* classify(const int* value, int limit)\n{\n    if (!value)\n        return \"none\";\n    if (*value > limit)\n        return \"high\";\n    else if (*value < 0)\n        return \"negative\";\n    return \"ok\";\n}\n\nint total(const std::vector<int>& rows)\n{\n    int out = 0;\n    for (const int row : rows)\n        if (row)\n            out += row;\n    return out;\n}\n}\n",
+        ),
+        (
+            "go", "ok.go",
+            "package app\n\nimport \"errors\"\n\nfunc Classify(value *int, limit int) (string, error) {\n\tif value == nil {\n\t\treturn \"\", errors.New(\"none\")\n\t}\n\tif *value > limit {\n\t\treturn \"high\", nil\n\t} else if *value < 0 {\n\t\treturn \"negative\", nil\n\t}\n\treturn \"ok\", nil\n}\n\nfunc Total(rows []int) int {\n\tout := 0\n\tfor _, row := range rows {\n\t\tif row != 0 {\n\t\t\tout += row\n\t\t}\n\t}\n\treturn out\n}\n",
         ),
     ];
 
@@ -1813,6 +2153,7 @@ impl Config {
             ("rust", "rs", "fn f( { ]]] ???\n  >>> <<< |||\n  struct struct struct\n  ))) }}}\n"),
             ("c", "c", "int f( { ]]] ???\n  >>> <<< |||\n  struct struct struct\n  ))) }}}\n"),
             ("cpp", "cpp", "class f( { ]]] ???\n  >>> <<< |||\n  template template\n  ))) }}}\n"),
+            ("go", "go", "package (( func ]]] ???\n  >>> <<< |||\n  chan chan select\n  ))) }}}\n"),
         ];
         for (name, ext, src) in broken {
             let (report, dir) = scan_temp(
@@ -2225,6 +2566,11 @@ impl Config {
                 "int a(int x) { return x + 1; }\n",
                 "/** doc */\nint a(int x) { return x + 1; } // why\n",
             ),
+            (
+                "go", Lang::Go,
+                "package p\n\nfunc a(x int) int { return x + 1 }\n",
+                "// Package p.\npackage p\n\n/* doc */\nfunc a(x int) int { return x + 1 } // why\n",
+            ),
         ] {
             assert_eq!(
                 shape(lang, plain),
@@ -2591,6 +2937,319 @@ impl Config {
         let d = compute_delta(&prev, &snap(0, 0, 80.0, 1.0), &files);
         assert!(regression_reasons(&d).is_empty(), "{:?}", regression_reasons(&d));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_test_beside_its_source_marks_it_tested() {
+        // GoogleTest keeps foo_test.cc next to foo.cc; no tests/ dir anywhere.
+        let (report, dir) = scan_temp(
+            "beside",
+            &[
+                ("src/widget.cc", "int widget_area(int w, int h) { return w * h; }
+"),
+                ("src/widget_test.cc", "#include \"widget.cc\"
+int main() { return widget_area(2, 3) == 6 ? 0 : 1; }
+"),
+                ("src/lonely.cc", "int lonely_value() { return 7; }
+"),
+            ],
+        );
+        let tested = |name: &str| report.files.iter().find(|f| f.path.ends_with(name)).map(|f| f.has_referencing_test);
+        assert_eq!(tested("widget.cc"), Some(true), "{:?}", report.files.iter().map(|f| &f.path).collect::<Vec<_>>());
+        assert_eq!(tested("lonely.cc"), Some(false), "the control: a file no test names stays untested");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_working_directory_tests_do_not_mark_another_tree_tested() {
+        // This repo's tests/ mentions plenty of one-letter identifiers. Scanning
+        // a tree elsewhere must not borrow them: only the scan root's own tests,
+        // and its ancestors', count.
+        assert!(Path::new("tests").is_dir(), "the control: cargo test runs from the repo root");
+        let (report, dir) = scan_temp("cwd_leak", &[("b.c", "int b(void) { return 0; }
+")]);
+        let file = report.files.iter().find(|f| f.path == "b.c").expect("b.c measured");
+        assert!(!file.has_referencing_test);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn generated_source_is_not_measured() {
+        let (report, dir) = scan_temp(
+            "generated",
+            &[
+                ("api.pb.cc", "int generated_a() { return 1; }
+"),
+                ("moc_window.cpp", "int generated_b() { return 1; }
+"),
+                ("lex.yy.c", "int generated_c() { return 1; }
+"),
+                ("stringer.rs", "// Code generated by stringer; DO NOT EDIT.
+fn generated_d() {}
+"),
+                ("kept.cpp", "int kept() { return 1; }
+"),
+            ],
+        );
+        // The header rule lives in the analyser; the name rules in discovery,
+        // so the scan goes through resolve_targets the way the CLI does.
+        drop(report);
+        let (files, root) = resolve_targets(dir.to_str(), &[], false).unwrap();
+        let report = analyze_targets(&files, &root);
+        let paths: Vec<&str> = report.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, vec!["kept.cpp"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_directory_is_not_followed() {
+        let dir = std::env::temp_dir().join(format!("tina4_symlink_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(dir.join("src/a.c"), "int a(void) { return 0; }
+").unwrap();
+        std::os::unix::fs::symlink(&dir, dir.join("src/loop")).unwrap();
+        let mut files = Vec::new();
+        walk_dir(&dir, &mut files, &[], false);
+        assert_eq!(files, vec![dir.join("src/a.c")]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_file_is_measured_once_where_it_lives() {
+        let dir = std::env::temp_dir().join(format!("tina4_symlink_file_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(dir.join("src/a.c"), "int a(void) { return 0; }\n").unwrap();
+        std::os::unix::fs::symlink(dir.join("src/a.c"), dir.join("src/link.c")).unwrap();
+        let mut files = Vec::new();
+        walk_dir(&dir, &mut files, &[], false);
+        assert_eq!(files, vec![dir.join("src/a.c")]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rust_self_and_super_resolve_from_the_files_module() {
+        // metrics/halstead.rs is the module metrics::halstead: its super is
+        // metrics, not the folder above metrics.
+        let paths: HashSet<String> = [
+            "main.rs", "console.rs", "metrics/mod.rs", "metrics/lang.rs",
+            "metrics/halstead.rs", "metrics/halstead/ops.rs", "metrics/x.rs",
+        ]
+        .iter()
+        .map(|p| p.to_string())
+        .collect();
+        let resolve = |spec: &str, from: &str| resolve_import(spec, from, Lang::Rust, &paths, None);
+        let from = "metrics/halstead.rs";
+        assert_eq!(resolve("super::lang::Lang", from).as_deref(), Some("metrics/lang.rs"));
+        assert_eq!(resolve("super::*", from).as_deref(), Some("metrics/mod.rs"));
+        assert_eq!(resolve("self::ops::table", from).as_deref(), Some("metrics/halstead/ops.rs"));
+        assert_eq!(resolve("super::super::console::icon", from).as_deref(), Some("console.rs"));
+        assert_eq!(resolve("crate::console::icon", from).as_deref(), Some("console.rs"));
+        assert_eq!(resolve("mod:x", "metrics/mod.rs").as_deref(), Some("metrics/x.rs"));
+        assert_eq!(resolve("mod:metrics", "main.rs").as_deref(), Some("metrics/mod.rs"));
+        assert_eq!(resolve("mod:ops", from).as_deref(), Some("metrics/halstead/ops.rs"));
+        assert_eq!(resolve("std::fs::read", from), None, "the control: an external crate");
+    }
+
+    #[test]
+    fn only_one_arm_of_a_preprocessor_conditional_counts() {
+        let src = "int f(int a) {
+#ifdef X
+    if (a) return 1;
+#else
+    if (a) return 2;
+#endif
+    return 0;
+}
+";
+        let (_m, fns, _i) = measured(Lang::C, src, "pp", true);
+        assert_eq!(cc_of(&fns, "f"), 2);
+        let plain = "int g(int a) {
+    if (a) return 1;
+    if (a) return 2;
+    return 0;
+}
+";
+        let (_m, fns, _i) = measured(Lang::C, plain, "pp", true);
+        assert_eq!(cc_of(&fns, "g"), 3, "the control: two real ifs are two decisions");
+    }
+
+    #[test]
+    fn match_arms_are_decisions_in_python_and_php_but_not_the_catch_all() {
+        let py = "def f(x):
+    match x:
+        case 1:
+            return 'a'
+        case 2:
+            return 'b'
+        case _:
+            return 'c'
+";
+        let (_m, fns, _i) = measured(Lang::Python, py, "m", true);
+        assert_eq!(cc_of(&fns, "f"), 3);
+        let php = "<?php
+function f($x) {
+    return match($x) {
+        1 => 'a',
+        2 => 'b',
+        default => 'c',
+    };
+}
+";
+        let (_m, fns, _i) = measured(Lang::Php, php, "m", true);
+        assert_eq!(cc_of(&fns, "f"), 3);
+    }
+
+    #[test]
+    fn blank_lines_inside_a_multi_line_string_are_not_code() {
+        // A template string spans every row it covers, blank ones included.
+        // tina4-js's debug styles gained 25 "code" lines this way.
+        let ts = "const css = `
+:host {
+
+  color: red;
+
+}
+`;
+";
+        assert_eq!(count_loc(ts, Lang::Ts), 5, "the five rows with text on them");
+        let rs = "const S: &str = \"a
+
+
+b\";
+";
+        assert_eq!(count_loc(rs, Lang::Rust), 2);
+        let cpp = "const char *s = R\"(a
+
+
+b)\";
+";
+        assert_eq!(count_loc(cpp, Lang::Cpp), 2);
+    }
+
+    #[test]
+    fn block_comment_text_and_dereference_lines_are_counted_right() {
+        // A licence block whose lines do not start with `*` is comment, not
+        // code; a line starting with a dereference is code, not comment.
+        let src = "/*
+ licence text
+ more text
+*/
+int f(int *p) {
+    *p = 1;
+    return *p;
+}
+";
+        for lang in [Lang::C, Lang::Cpp, Lang::Rust, Lang::Ts] {
+            let src = if lang == Lang::Rust { "/*
+ licence text
+ more text
+*/
+fn f(p: &mut i32) -> i32 {
+    *p = 1;
+    *p
+}
+" }
+                else if lang == Lang::Ts { "/*
+ licence text
+ more text
+*/
+function f(p: number[]) {
+    p[0] = 1;
+    return p[0];
+}
+" }
+                else { src };
+            assert_eq!(count_loc(src, lang), 4, "{lang:?}");
+        }
+        let php = "<?php
+/*
+ licence text
+*/
+function f() {
+    return 1;
+}
+";
+        assert_eq!(count_loc(php, Lang::Php), 4, "the open tag and the function");
+    }
+
+    #[test]
+    fn c_main_and_static_functions_are_not_reference_names_but_typedefs_are() {
+        let src = "typedef struct { int x; } Point;
+static int helper(void) { return 1; }
+int area(Point p) { return p.x; }
+int main(void) { return helper(); }
+";
+        let mut names = declared_reference_names(src, Lang::C);
+        names.sort();
+        assert_eq!(names, vec!["Point".to_string(), "area".to_string()]);
+    }
+
+    #[test]
+    fn cpp_names_survive_function_pointers_conversions_and_templates() {
+        let src = "int (*getfn(void))(int) { return 0; }
+class A {
+ public:
+  operator bool() const { return true; }
+  bool operator<(const A&) const { return false; }
+};
+A::operator int() const { return 1; }
+template <typename T> struct Foo { void f() {} void g(); };
+template <typename T> void Foo<T>::g() {}
+";
+        let (_m, fns, _i) = measured(Lang::Cpp, src, "names", true);
+        let mut names: Vec<&str> = fns.iter().map(|f| f.name.as_str()).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec!["A::operator bool", "A::operator int", "A::operator<", "Foo::f", "Foo::g", "getfn"]
+        );
+    }
+
+    /// A C function with `decisions` ifs, so complexity = decisions + 1.
+    fn c_fn(name: &str, decisions: usize) -> String {
+        let body: String = (0..decisions).map(|i| format!("    if (x == {i}) return {i};
+")).collect();
+        format!("int {name}(int x) {{
+{body}    return -1;
+}}
+")
+    }
+
+    /// Scan one C file twice, before and after, and return the gate's reasons.
+    fn gate_between(tag: &str, before: &str, after: &str) -> Vec<String> {
+        let (r1, d1) = scan_temp(&format!("{tag}_1"), &[("hot.c", before)]);
+        let (r2, d2) = scan_temp(&format!("{tag}_2"), &[("hot.c", after)]);
+        let prev = record(per_file_history(&r1), snap(0, 0, 50.0, 2.0));
+        let d = compute_delta(&prev, &snap(0, 0, 50.0, 2.0), &per_file_history(&r2));
+        let _ = fs::remove_dir_all(&d1);
+        let _ = fs::remove_dir_all(&d2);
+        regression_reasons(&d)
+    }
+
+    #[test]
+    fn the_gate_sees_a_warn_function_getting_worse_behind_a_worse_one() {
+        // f stays at 30, so the file's worst CC is level and its offender count
+        // is level; g going from 18 to 19 is still a regression.
+        let before = format!("{}{}", c_fn("f", 29), c_fn("g", 17));
+        let after = format!("{}{}", c_fn("f", 29), c_fn("g", 18));
+        let reasons = gate_between("worse_g", &before, &after);
+        assert_eq!(reasons.len(), 1, "{reasons:?}");
+        assert!(!reasons[0].contains("low_maintainability"), "the count must be level: {reasons:?}");
+        assert!(reasons[0].contains("complexity:g"), "{reasons:?}");
+        assert!(gate_between("same", &before, &before).is_empty(), "the control: no change, no regression");
+    }
+
+    #[test]
+    fn the_gate_sees_a_new_offender_behind_a_fixed_one() {
+        // g fixed, h added: the count stays at 2, which used to pass.
+        let before = format!("{}{}{}", c_fn("f", 29), c_fn("g", 11), c_fn("h", 1));
+        let after = format!("{}{}{}", c_fn("f", 29), c_fn("g", 1), c_fn("h", 11));
+        let reasons = gate_between("swap", &before, &after);
+        assert!(reasons.iter().any(|r| r.contains("complexity:h")), "{reasons:?}");
     }
 
     #[test]

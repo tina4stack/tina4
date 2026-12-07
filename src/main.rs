@@ -3970,6 +3970,8 @@ mod tests {
         assert_eq!(outcome, DownloadOutcome::Http);
     }
 
+    // Windows has no signals, so no process there ends without an exit code.
+    #[cfg(unix)]
     #[test]
     fn a_signalled_curl_is_local_not_a_missing_asset() {
         // curl hitting RLIMIT_FSIZE dies on SIGXFSZ and reports no exit code

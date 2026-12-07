@@ -21,6 +21,7 @@
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 /// The value from the report, plus the shapes that decayed on a second `--sync`.

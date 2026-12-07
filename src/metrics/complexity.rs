@@ -251,6 +251,37 @@ pub(crate) fn is_decision(node: Node, lang: Lang, src: &[u8]) -> u32 {
                 (k == "binary_expression" && is_boolean_binary(node, src)) as u32
             }
         }
+        // Node kinds verified against tree-sitter-c 0.24.2 / tree-sitter-cpp
+        // 0.23.4 by dumping a real parse; both grammars use the same names.
+        //
+        //  * `else if` is an `else_clause` wrapping a second `if_statement`, so
+        //    it is counted once, on the inner `if`. The `else` edge is not.
+        //  * `default:` is ALSO a `case_statement`, told apart only by having
+        //    no `value` field. It is the fall-through, not a decision: the same
+        //    rule as TypeScript's `switch_default` and Rust's `_` arm.
+        //  * `for_range_loop` is C++'s `for (auto& x : xs)`; C has none.
+        //  * `catch (...)` is a `catch_clause` like any other and earns its point.
+        //  * `and` / `or` alternative tokens are caught by `is_boolean_binary`.
+        //  * `#if` / `#ifdef` are NOT counted: compile-time selection, not a
+        //    runtime branch.
+        Lang::C | Lang::Cpp => {
+            if matches!(
+                k,
+                "if_statement"
+                    | "for_statement"
+                    | "for_range_loop"
+                    | "while_statement"
+                    | "do_statement"
+                    | "catch_clause"
+                    | "conditional_expression"
+            ) {
+                1
+            } else if k == "case_statement" {
+                node.child_by_field_name("value").is_some() as u32
+            } else {
+                (k == "binary_expression" && is_boolean_binary(node, src)) as u32
+            }
+        }
     }
 }
 
@@ -280,6 +311,7 @@ pub(crate) fn is_scope_boundary(node: Node, lang: Lang) -> bool {
         Lang::Ruby => matches!(kind, "class" | "module"),
         Lang::Ts => matches!(kind, "class_declaration" | "class"),
         Lang::Rust => is_class_node(kind, Lang::Rust),
+        Lang::C | Lang::Cpp => is_class_node(kind, lang),
     }
 }
 
@@ -336,6 +368,13 @@ pub(crate) fn is_function_node(kind: &str, lang: Lang) -> bool {
         // bodyless `public function sig();` as a `method_declaration`, and the
         // engine has always counted it.
         Lang::Rust => matches!(kind, "function_item" | "function_signature_item" | "closure_expression"),
+        // A method DECLARED in a class body (`bool handler(WorkItem&);`) is a
+        // `field_declaration`, and a header prototype is a `declaration`; neither
+        // is counted. In C and C++ the body usually lives in another file, so
+        // counting prototypes would count every function twice. Rust's bodyless
+        // trait signature is different: it has no second definition elsewhere.
+        // A method DEFINED in a class body is a `function_definition` and counts.
+        Lang::C | Lang::Cpp => matches!(kind, "function_definition" | "lambda_expression"),
     }
 }
 
@@ -352,6 +391,15 @@ pub(crate) fn is_class_node(kind: &str, lang: Lang) -> bool {
         Lang::Rust => matches!(
             kind,
             "impl_item" | "trait_item" | "struct_item" | "enum_item" | "union_item"
+        ),
+        // `namespace_definition` is deliberately NOT here: a namespace is a name
+        // prefix, not a type, and `namespace Jrd { void f() {} }` must report `f`,
+        // not `Jrd::f` as if it were a method. A specifier without a body
+        // (`struct foo *p;`) is a reference, not a declaration; it can never be
+        // an ancestor of a function, and `declared_reference_names` filters it.
+        Lang::C | Lang::Cpp => matches!(
+            kind,
+            "class_specifier" | "struct_specifier" | "union_specifier" | "enum_specifier"
         ),
     }
 }
@@ -389,10 +437,41 @@ pub(crate) fn is_type_decl_node(kind: &str, lang: Lang) -> bool {
 /// instead of `Report.run`. No other grammar in the set puts a `type` field on a
 /// node this is called with, so the fallback cannot affect them.
 pub(crate) fn node_name(node: Node, src: &[u8]) -> Option<String> {
-    node.child_by_field_name("name")
-        .or_else(|| node.child_by_field_name("type"))
+    if let Some(n) = node.child_by_field_name("name") {
+        return n.utf8_text(src).ok().map(|s| s.to_string());
+    }
+    // A C / C++ `function_definition` has no `name` field but DOES have a `type`
+    // field - the RETURN type - so the fallback below would have named every
+    // function `void`. Python and PHP also say `function_definition`, but both
+    // carry a `name` field and never reach this line.
+    if node.kind() == "function_definition" {
+        return c_declarator_name(node, src);
+    }
+    node.child_by_field_name("type")
         .and_then(|n| n.utf8_text(src).ok())
         .map(|s| s.to_string())
+}
+
+/// The name a C / C++ function definition declares, read down its declarator
+/// chain: `int *f()` nests the `function_declarator` in a `pointer_declarator`,
+/// `T& f()` in a `reference_declarator`. What the function declarator wraps is
+/// the name exactly as written - `f`, `A::B::f`, `~Widget`, `operator==`.
+pub(crate) fn c_declarator_name(node: Node, src: &[u8]) -> Option<String> {
+    let mut d = node.child_by_field_name("declarator")?;
+    for _ in 0..16 {
+        if d.kind() == "function_declarator" {
+            return d
+                .child_by_field_name("declarator")
+                .and_then(|n| n.utf8_text(src).ok())
+                .map(|s| s.to_string());
+        }
+        // `reference_declarator` names no field for what it wraps, so fall back
+        // to its last named child.
+        d = d
+            .child_by_field_name("declarator")
+            .or_else(|| d.named_child((d.named_child_count() as u32).checked_sub(1)?))?;
+    }
+    None
 }
 
 /// Outermost enclosing class name (matches metrics.py `_get_parent_class`, which
@@ -415,11 +494,14 @@ pub(crate) fn function_display_name(node: Node, lang: Lang, src: &[u8]) -> Strin
     let base = node_name(node, src).unwrap_or_else(|| {
         // Arrow / anonymous: derive from `const name = () => …` or `name: () => …`.
         if let Some(parent) = node.parent() {
-            if matches!(parent.kind(), "variable_declarator" | "pair" | "assignment_expression") {
+            // `init_declarator` is C++'s `auto f = [](..) {..};`. It is the only
+            // one of these kinds whose target sits under `declarator`.
+            if matches!(parent.kind(), "variable_declarator" | "pair" | "assignment_expression" | "init_declarator") {
                 if let Some(n) = parent
                     .child_by_field_name("name")
                     .or_else(|| parent.child_by_field_name("key"))
                     .or_else(|| parent.child_by_field_name("left"))
+                    .or_else(|| parent.child_by_field_name("declarator"))
                 {
                     if let Ok(t) = n.utf8_text(src) {
                         return t.to_string();
@@ -429,6 +511,26 @@ pub(crate) fn function_display_name(node: Node, lang: Lang, src: &[u8]) -> Strin
         }
         "(anonymous)".to_string()
     });
+    // C++ spells a member `Outer::Inner::method`, and an out-of-class definition
+    // is already written that way (`IndexCreateTask::handler`). So in-class
+    // definitions get `::` and the FULL class path, not just the outermost class:
+    // one function has one name wherever its body lives. Outermost-only named
+    // idx.cpp's nested `Item` destructor `IndexCreateTask::~Item`.
+    if lang.is_c_family() {
+        let mut path: Vec<String> = Vec::new();
+        let mut cur = node.parent();
+        while let Some(p) = cur {
+            if is_class_node(p.kind(), lang) {
+                if let Some(n) = node_name(p, src) {
+                    path.push(n);
+                }
+            }
+            cur = p.parent();
+        }
+        path.reverse();
+        path.push(base);
+        return path.join("::");
+    }
     match outer_class_name(node, lang, src) {
         Some(cls) => format!("{cls}.{base}"),
         None => base,

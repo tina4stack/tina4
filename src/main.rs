@@ -255,7 +255,7 @@ enum Commands {
     },
 
     /// Report code-health top offenders — NATIVE, language-agnostic (ADR-0002).
-    /// Scans SOURCE directly (Python/PHP/Ruby/TypeScript+JS/Rust) with NO Tina4 project
+    /// Scans SOURCE directly (Python/PHP/Ruby/TypeScript+JS/Rust/C/C++) with NO Tina4 project
     /// and NO running framework required: per-file LOC, cyclomatic complexity,
     /// maintainability index, coupling, function count, offenders + `--fail-on`.
     Metrics {

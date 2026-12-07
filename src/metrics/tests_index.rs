@@ -42,6 +42,7 @@ impl TestIndex {
                     for specifier in extract_import_specs(tree.root_node(), lang, content.as_bytes()) {
                         let without_extension = [
                             ".tsx", ".ts", ".jsx", ".js", ".mjs", ".cjs", ".py", ".php", ".rb", ".rs",
+                            ".hpp", ".hxx", ".hh", ".h", ".cpp", ".cxx", ".cc", ".c",
                         ]
                         .iter()
                         .find_map(|extension| specifier.strip_suffix(extension))
@@ -125,7 +126,11 @@ pub(crate) fn declared_reference_names(source: &str, lang: Lang) -> Vec<String> 
                 }
                 !nested
             };
-        if is_type_decl_node(node.kind(), lang) || top_level_callable {
+        // `struct foo *p;` is a struct_specifier with no body: a REFERENCE to a
+        // type declared elsewhere, so it must not read as this file declaring it.
+        let declares_type = is_type_decl_node(node.kind(), lang)
+            && !(lang.is_c_family() && node.child_by_field_name("body").is_none());
+        if declares_type || top_level_callable {
             if let Some(name) = node_name(node, bytes) {
                 names.push(name);
             }

@@ -489,17 +489,81 @@ pub(crate) fn node_name(node: Node, src: &[u8]) -> Option<String> {
 pub(crate) fn c_declarator_name(node: Node, src: &[u8]) -> Option<String> {
     let mut d = node.child_by_field_name("declarator")?;
     for _ in 0..16 {
-        if d.kind() == "function_declarator" {
-            return d
-                .child_by_field_name("declarator")
-                .and_then(|n| n.utf8_text(src).ok())
-                .map(|s| s.to_string());
+        // A conversion operator has no function_declarator: `operator bool()` is
+        // an operator_cast, or a qualified_identifier around one out of class.
+        // Its name is everything before the parameter list.
+        if d.kind() == "operator_cast" || (d.kind() == "qualified_identifier" && has_operator_cast(d)) {
+            let text = d.utf8_text(src).ok()?;
+            return Some(strip_template_scopes(text.split('(').next()?.trim()));
         }
-        // `reference_declarator` names no field for what it wraps, so fall back
-        // to its last named child.
+        if d.kind() == "function_declarator" {
+            let inner = d.child_by_field_name("declarator")?;
+            // A function that RETURNS a function pointer, `int (*getfn(void))(int)`,
+            // wraps the real function_declarator inside this one's declarator.
+            if !is_declarator_wrapper(inner.kind()) {
+                return inner.utf8_text(src).ok().map(strip_template_scopes);
+            }
+            d = inner;
+            continue;
+        }
+        // `reference_declarator` and `parenthesized_declarator` name no field for
+        // what they wrap, so fall back to the last named child.
         d = d
             .child_by_field_name("declarator")
             .or_else(|| d.named_child((d.named_child_count() as u32).checked_sub(1)?))?;
+    }
+    None
+}
+
+fn is_declarator_wrapper(kind: &str) -> bool {
+    matches!(
+        kind,
+        "function_declarator" | "pointer_declarator" | "reference_declarator" | "parenthesized_declarator"
+    )
+}
+
+fn has_operator_cast(node: Node) -> bool {
+    let mut cursor = node.walk();
+    let found = node.named_children(&mut cursor).any(|c| c.kind() == "operator_cast" || (c.kind() == "qualified_identifier" && has_operator_cast(c)));
+    found
+}
+
+/// `Foo<T>::g` -> `Foo::g`. An in-class method is named `Foo::f` from its class,
+/// so the out-of-class spelling must drop the template arguments, or one class
+/// reports its methods under two names. Only `<..>` right before `::` goes:
+/// `operator<` and `operator<<` keep theirs.
+pub(crate) fn strip_template_scopes(name: &str) -> String {
+    let bytes = name.as_bytes();
+    let mut out = String::with_capacity(name.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'<' && i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_') {
+            if let Some(close) = matching_angle(bytes, i) {
+                if name[close + 1..].starts_with("::") {
+                    i = close + 1;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i] as char);
+        i += 1;
+    }
+    out
+}
+
+fn matching_angle(bytes: &[u8], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, b) in bytes.iter().enumerate().skip(open) {
+        match b {
+            b'<' => depth += 1,
+            b'>' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
     }
     None
 }

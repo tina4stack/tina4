@@ -2804,6 +2804,27 @@ int main(void) { return helper(); }
     }
 
     #[test]
+    fn cpp_names_survive_function_pointers_conversions_and_templates() {
+        let src = "int (*getfn(void))(int) { return 0; }
+class A {
+ public:
+  operator bool() const { return true; }
+  bool operator<(const A&) const { return false; }
+};
+A::operator int() const { return 1; }
+template <typename T> struct Foo { void f() {} void g(); };
+template <typename T> void Foo<T>::g() {}
+";
+        let (_m, fns, _i) = measured(Lang::Cpp, src, "names", true);
+        let mut names: Vec<&str> = fns.iter().map(|f| f.name.as_str()).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec!["A::operator bool", "A::operator int", "A::operator<", "Foo::f", "Foo::g", "getfn"]
+        );
+    }
+
+    #[test]
     fn history_resolved_when_offending_file_disappears() {
         let mut prev_files = BTreeMap::new();
         prev_files.insert("gone.py".to_string(), hfile(2, 30));

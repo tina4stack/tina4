@@ -50,6 +50,11 @@ pub(crate) fn is_generated_asset(path: &Path) -> bool {
 /// before the file is read. A list, so a new generator adds no branch.
 const GENERATOR_SUFFIXES: &[&str] = &[".pb.cc", ".pb.h", ".tab.c", ".tab.h", ".pb.go"];
 
+/// Neither a minified bundle nor generator output: source somebody maintains.
+pub(crate) fn looks_hand_written(source: &str) -> bool {
+    !(looks_minified(source) || looks_generated(source))
+}
+
 /// Source a tool wrote, marked the way Go standardised and protoc, stringer,
 /// sqlc and most other generators follow: a line near the top saying
 /// "Code generated ... DO NOT EDIT." Nobody maintains it, so it is not measured.

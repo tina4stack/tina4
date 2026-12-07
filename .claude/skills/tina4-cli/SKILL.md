@@ -139,7 +139,7 @@ if busy). Override with `tina4 serve --port <N>`.
 ## The metrics gate
 
 `tina4 metrics` is the native, language-agnostic code-health engine (ADR-0002) — it scans source
-directly for Python/PHP/Ruby/TypeScript+JS/Rust with no running framework. Wire
+directly for Python/PHP/Ruby/TypeScript+JS/Rust/C/C++ with no running framework. Wire
 **`tina4 metrics --fail-on-regression`** as the CI ratchet gate: it exits non-zero only when a scan
 is measurably worse than the committed `.tina4-metrics.json` baseline. Re-baseline deliberately with
 a plain `tina4 metrics` run whose `.tina4-metrics.json` you then commit. See `references/commands.md`

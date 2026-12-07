@@ -19,6 +19,7 @@ pub(crate) fn is_import_node(kind: &str, lang: Lang) -> bool {
         Lang::Ruby => false, // require is a plain method call — counted below
         Lang::Ts => matches!(kind, "import_statement"),
         Lang::Rust => matches!(kind, "use_declaration" | "mod_item"),
+        Lang::C | Lang::Cpp => kind == "preproc_include",
     }
 }
 
@@ -69,6 +70,7 @@ pub(crate) fn extract_import_specs(root: Node, lang: Lang, src: &[u8]) -> Vec<St
             Lang::Php => php_import_specs(node, kind, src, &mut specs),
             Lang::Rust => rust_import_specs(node, kind, src, &mut specs),
             Lang::Ruby => ruby_import_specs(node, kind, src, &mut specs),
+            Lang::C | Lang::Cpp => c_import_specs(node, kind, src, &mut specs),
         }
         let mut c = node.walk();
         for child in node.children(&mut c) {
@@ -223,6 +225,29 @@ pub(crate) fn rust_import_specs(node: Node, kind: &str, src: &[u8], specs: &mut 
     }
 }
 
+/// C / C++ import specifiers: `#include "x.h"` only.
+///
+/// `#include <vector>` is a `system_lib_string`, not a `string_literal`, and is
+/// skipped here rather than at resolution: it names the toolchain's or a
+/// third-party search path, never a file in this tree, so it is not coupling and
+/// does not belong in `dep_count`'s "imports as written" either - a C++ file
+/// pulling in ten standard headers is not ten times more coupled.
+pub(crate) fn c_import_specs(node: Node, kind: &str, src: &[u8], specs: &mut Vec<String>) {
+    if kind != "preproc_include" {
+        return;
+    }
+    if let Some(path) = node.child_by_field_name("path") {
+        if path.kind() == "string_literal" {
+            if let Ok(t) = path.utf8_text(src) {
+                let inner = unquote(t);
+                if !inner.is_empty() {
+                    specs.push(inner);
+                }
+            }
+        }
+    }
+}
+
 /// Ruby import specifiers for one AST node (require/require_relative/load/autoload).
 pub(crate) fn ruby_import_specs(node: Node, kind: &str, src: &[u8], specs: &mut Vec<String>) {
     if kind == "call" {
@@ -285,6 +310,7 @@ pub(crate) fn resolve_import(
         Lang::Ruby => ruby_resolve_candidates(spec, &dir, root_pkg),
         Lang::Rust => rust_resolve_candidates(spec, &dir),
         Lang::Php => php_resolve_candidates(spec, &dir, root_pkg),
+        Lang::C | Lang::Cpp => c_resolve_candidates(spec, &dir),
     };
 
     candidates
@@ -436,6 +462,23 @@ pub(crate) fn rust_resolve_candidates(spec: &str, dir: &str) -> Vec<String> {
             push(format!("{full}/mod.rs"));
         }
     }
+    candidates
+}
+
+/// C / C++: a quoted include is searched the way a compiler searches it with no
+/// build system to ask - the including file's own directory first, then the
+/// include roots. Without a compile database the roots are the scan root and a
+/// conventional `include/` under it (Firebird's `#include "firebird.h"` lives in
+/// `src/include/`). Only files inside the scan count, as for every language: a
+/// header outside it is not an internal edge.
+pub(crate) fn c_resolve_candidates(spec: &str, dir: &str) -> Vec<String> {
+    let mut candidates: Vec<String> = Vec::new();
+    let mut push = |c: String| candidates.push(normalise_path(&c));
+    if !dir.is_empty() {
+        push(format!("{dir}/{spec}"));
+    }
+    push(spec.to_string());
+    push(format!("include/{spec}"));
     candidates
 }
 

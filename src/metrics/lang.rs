@@ -19,6 +19,11 @@ pub(crate) enum Lang {
     Ruby,
     Ts, // TypeScript + TSX + JavaScript (parsed with the tsx grammar)
     Rust,
+    // Two variants because they are two grammars and `Lang` is what picks the
+    // grammar. Every rule past the parser is shared through `is_c_family`: the
+    // node kinds the engine reads are named the same in both grammars.
+    C,
+    Cpp,
 }
 
 impl Lang {
@@ -29,6 +34,16 @@ impl Lang {
             "rb" => Some(Lang::Ruby),
             "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts" | "cts" => Some(Lang::Ts),
             "rs" => Some(Lang::Rust),
+            // `.c` is C: valid C that names a variable `new` or `class` is an
+            // ERROR under the C++ grammar. `.h` goes to C++, measured on both
+            // corpora in plan/metrics-c-cpp.md: the C++ grammar reads plain C
+            // headers at least as well as the C grammar and C++ headers far
+            // better (Firebird .h: 2.16% damaged lines vs 9.57%).
+            //
+            // `.epp` is deliberately absent: it is gpre-preprocessed embedded
+            // SQL, not C++, and would be measured as rubble.
+            "c" => Some(Lang::C),
+            "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx" | "h" => Some(Lang::Cpp),
             _ => None,
         }
     }
@@ -40,7 +55,14 @@ impl Lang {
             Lang::Ruby => tree_sitter_ruby::LANGUAGE.into(),
             Lang::Ts => tree_sitter_typescript::LANGUAGE_TSX.into(),
             Lang::Rust => tree_sitter_rust::LANGUAGE.into(),
+            Lang::C => tree_sitter_c::LANGUAGE.into(),
+            Lang::Cpp => tree_sitter_cpp::LANGUAGE.into(),
         }
+    }
+
+    /// C or C++: the two share every rule except the grammar.
+    pub(crate) fn is_c_family(self) -> bool {
+        matches!(self, Lang::C | Lang::Cpp)
     }
 }
 
@@ -87,7 +109,9 @@ pub(crate) fn is_code_line(line: &str, lang: Lang) -> bool {
         // the point of ADR-0002 is one definition of LOC for every language, so
         // Rust does not get a private rule. It undercounts by a handful of lines
         // in the worst file, never enough to move an MI band.
-        Lang::Ts | Lang::Rust => !(t.starts_with("//") || t.starts_with("/*") || t.starts_with('*')),
+        // C and C++ use the same comment shapes and carry the same `*ptr = x;`
+        // limitation. Preprocessor lines (`#include`, `#ifdef`) are code.
+        Lang::Ts | Lang::Rust | Lang::C | Lang::Cpp => !(t.starts_with("//") || t.starts_with("/*") || t.starts_with('*')),
     }
 }
 

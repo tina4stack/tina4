@@ -2571,6 +2571,29 @@ impl Config {
     }
 
     #[test]
+    fn a_new_file_with_only_the_untested_note_is_not_a_regression() {
+        // A real scan: a small C file with no test carries only the info-level
+        // no_test_reference note. The gate must not read that as an offender.
+        // The name is one no test in this repo mentions: the test index also
+        // reads the working directory's tests/, and a bare `b` matches them.
+        let (report, dir) = scan_temp(
+            "info_only",
+            &[("b.c", "int untested_sigsys_probe(void) { return 0; }
+")],
+        );
+        assert!(
+            report.offenders.iter().any(|o| o.file == "b.c" && o.severity == "info"),
+            "the control: the untested note is reported"
+        );
+        let files = per_file_history(&report);
+        assert_eq!(files.get("b.c").map(|f| f.offenders), Some(0));
+        let prev = record(BTreeMap::new(), snap(0, 0, 80.0, 1.0));
+        let d = compute_delta(&prev, &snap(0, 0, 80.0, 1.0), &files);
+        assert!(regression_reasons(&d).is_empty(), "{:?}", regression_reasons(&d));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn history_resolved_when_offending_file_disappears() {
         let mut prev_files = BTreeMap::new();
         prev_files.insert("gone.py".to_string(), hfile(2, 30));

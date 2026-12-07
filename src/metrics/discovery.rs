@@ -203,10 +203,13 @@ pub(crate) fn walk_dir(
     let mut items: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
     items.sort();
     for path in items {
-        // A symlinked directory is skipped: `is_dir` follows the link, and a link
-        // back to a parent would recurse until the path limit, counting every
-        // file many times over on the way.
-        if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) && path.is_dir() {
+        // Every symlink is skipped. A linked directory: `is_dir` follows the
+        // link, and a link back to a parent would recurse until the path limit,
+        // counting every file many times over on the way. A linked file: the
+        // real file is measured where it lives, and measuring the link as well
+        // counts it twice and reports the pair as a whole-file clone (etcd links
+        // its client examples to the copies in tests/).
+        if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
             continue;
         }
         if path.is_dir() {

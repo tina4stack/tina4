@@ -3016,6 +3016,20 @@ fn generated_d() {}
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_file_is_measured_once_where_it_lives() {
+        let dir = std::env::temp_dir().join(format!("tina4_symlink_file_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(dir.join("src/a.c"), "int a(void) { return 0; }\n").unwrap();
+        std::os::unix::fs::symlink(dir.join("src/a.c"), dir.join("src/link.c")).unwrap();
+        let mut files = Vec::new();
+        walk_dir(&dir, &mut files, &[], false);
+        assert_eq!(files, vec![dir.join("src/a.c")]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn rust_self_and_super_resolve_from_the_files_module() {
         // metrics/halstead.rs is the module metrics::halstead: its super is

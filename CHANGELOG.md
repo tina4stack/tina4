@@ -1,5 +1,50 @@
 # Changelog
 
+## 3.8.118 - 2026-12-07
+
+### Added
+- `tina4 metrics` measures C and C++. It reports complexity, function names
+  (including methods, operators, conversions and templates), Halstead volume,
+  coupling through `#include`, test detection and lines of code. A file the
+  grammar can't parse cleanly is refused and listed, rather than scored on a
+  damaged tree. (tina4stack/tina4#175)
+- `tina4 metrics` measures Go. Methods are named the way Go prints them
+  (`(*Store).Get`), imports resolve through every `go.mod` in the tree and
+  through GOROOT's standard library, and `_test.go` files, `testdata/`,
+  `.pb.go` and generated files are left out. (tina4stack/tina4#176)
+
+### Changed
+- Halstead volume is counted the same way in every language. Python had its own
+  walk, so the same function scored 12 in Python and 31 in Ruby, PHP and
+  TypeScript. Python files now score a little lower on maintainability, in line
+  with the rest. (tina4stack/tina4#177)
+- The `<` and `>` around type and template arguments (`vector<int>`, `Vec<T>`,
+  `Map<K, V>`) no longer count as comparison operators. (tina4stack/tina4#177)
+- A Go file's outgoing coupling counts the packages it imports, not their
+  files. (tina4stack/tina4#177)
+- Python `match` and PHP `match` count one decision per arm. (tina4stack/tina4#176)
+- The regression gate tracks which offenders changed, not only how many, so a
+  function getting worse behind one that got better no longer passes.
+  (tina4stack/tina4#176)
+
+### Fixed
+- Lines of code in the brace languages come from the parse tree. A licence
+  header whose lines don't start with `*` no longer counts as code, `*p = 1;` is
+  no longer read as a comment, and blank lines inside a multi-line string are
+  not code. (tina4stack/tina4#176)
+- Tests sitting beside the code (`foo_test.cc`, `foo_test.go`) are found, and a
+  scan no longer borrows the working directory's `tests/` folder.
+  (tina4stack/tina4#176)
+- Rust `self::` and `super::` imports resolve from the file's module, not its
+  folder. (tina4stack/tina4#176)
+- Only the first arm of `#ifdef ... #else` counts, since a build compiles one.
+  (tina4stack/tina4#176)
+- Symlinked files and folders are skipped, so a link back to a parent no longer
+  recurses and a linked file isn't reported as its own clone.
+  (tina4stack/tina4#176)
+- `serde_json` 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
+  (tina4stack/tina4#175)
+
 ## 3.8.117 - 2026-12-02
 
 ### Fixed

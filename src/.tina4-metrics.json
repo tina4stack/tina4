@@ -2,15 +2,15 @@
   "schema": 2,
   "scan_root": "src",
   "last": {
-    "at": 1793083933,
-    "tool_version": "3.8.108",
-    "files_analyzed": 33,
-    "total_functions": 1431,
-    "avg_complexity": 2.71,
-    "avg_maintainability": 16.1,
-    "total_offenders": 116,
+    "at": 1796622478,
+    "tool_version": "3.8.117",
+    "files_analyzed": 35,
+    "total_functions": 1664,
+    "avg_complexity": 2.59,
+    "avg_maintainability": 16.7,
+    "total_offenders": 114,
     "duplicate_blocks": 8,
-    "duplicate_lines": 98
+    "duplicate_lines": 75
   },
   "files": {
     "ai_gateway.rs": {
@@ -29,7 +29,17 @@
       "instability": 0.667,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:serve": {
+          "severity": "warn",
+          "score": 11
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 5
+        }
+      }
     },
     "auth.rs": {
       "offenders": 1,
@@ -47,21 +57,51 @@
       "instability": 0.333,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 11
+        }
+      }
     },
     "codeql.rs": {
       "offenders": 1,
-      "worst_cc": 20,
-      "maintainability": 26.5,
-      "loc": 144,
-      "complexity": 39,
-      "avg_complexity": 3.9,
-      "functions": 10,
-      "halstead_volume": 4954.61,
+      "worst_cc": 13,
+      "maintainability": 21.4,
+      "loc": 219,
+      "complexity": 56,
+      "avg_complexity": 3.11,
+      "functions": 18,
+      "halstead_volume": 7479.12,
       "has_referencing_test": true,
-      "dep_count": 4,
+      "dep_count": 5,
       "coupling_efferent": 0,
       "coupling_afferent": 1,
+      "instability": 0.0,
+      "parse_health": 1.0,
+      "duplicate_groups": 0,
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:run": {
+          "severity": "warn",
+          "score": 13
+        }
+      }
+    },
+    "codeql_tests.rs": {
+      "offenders": 0,
+      "worst_cc": 2,
+      "maintainability": 32.7,
+      "loc": 96,
+      "complexity": 13,
+      "avg_complexity": 1.08,
+      "functions": 12,
+      "halstead_volume": 2642.66,
+      "has_referencing_test": true,
+      "dep_count": 2,
+      "coupling_efferent": 0,
+      "coupling_afferent": 0,
       "instability": 0.0,
       "parse_health": 1.0,
       "duplicate_groups": 0,
@@ -83,17 +123,27 @@
       "instability": 0.0,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "large_file": {
+          "severity": "warn",
+          "score": 5
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 18
+        }
+      }
     },
     "deploy.rs": {
       "offenders": 5,
       "worst_cc": 17,
-      "maintainability": 6.9,
-      "loc": 715,
-      "complexity": 161,
-      "avg_complexity": 2.24,
-      "functions": 72,
-      "halstead_volume": 23214.48,
+      "maintainability": 6.5,
+      "loc": 737,
+      "complexity": 165,
+      "avg_complexity": 2.17,
+      "functions": 76,
+      "halstead_volume": 23857.96,
       "has_referencing_test": true,
       "dep_count": 6,
       "coupling_efferent": 2,
@@ -101,7 +151,29 @@
       "instability": 0.667,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:emit_docker": {
+          "severity": "warn",
+          "score": 14
+        },
+        "complexity:php_code_only": {
+          "severity": "warn",
+          "score": 13
+        },
+        "complexity:run": {
+          "severity": "warn",
+          "score": 17
+        },
+        "large_file": {
+          "severity": "warn",
+          "score": 7
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 19
+        }
+      }
     },
     "detect.rs": {
       "offenders": 0,
@@ -122,22 +194,52 @@
       "duplicate_lines": 0
     },
     "doctor.rs": {
-      "offenders": 8,
+      "offenders": 7,
       "worst_cc": 15,
-      "maintainability": 5.4,
-      "loc": 840,
-      "complexity": 163,
-      "avg_complexity": 2.96,
-      "functions": 55,
-      "halstead_volume": 21970.65,
+      "maintainability": 5.9,
+      "loc": 806,
+      "complexity": 152,
+      "avg_complexity": 2.81,
+      "functions": 54,
+      "halstead_volume": 21697.91,
       "has_referencing_test": true,
       "dep_count": 5,
       "coupling_efferent": 1,
       "coupling_afferent": 1,
       "instability": 0.5,
       "parse_health": 1.0,
-      "duplicate_groups": 6,
-      "duplicate_lines": 69
+      "duplicate_groups": 4,
+      "duplicate_lines": 46,
+      "offender_marks": {
+        "complexity:check_skills_currency": {
+          "severity": "warn",
+          "score": 15
+        },
+        "complexity:check_tool_skills_currency": {
+          "severity": "warn",
+          "score": 13
+        },
+        "complexity:print_cli_table": {
+          "severity": "warn",
+          "score": 11
+        },
+        "duplication": {
+          "severity": "warn",
+          "score": 16
+        },
+        "duplication#2": {
+          "severity": "warn",
+          "score": 30
+        },
+        "large_file": {
+          "severity": "warn",
+          "score": 8
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 13
+        }
+      }
     },
     "env_config.rs": {
       "offenders": 5,
@@ -155,7 +257,29 @@
       "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:build_database_url": {
+          "severity": "warn",
+          "score": 11
+        },
+        "complexity:run": {
+          "severity": "warn",
+          "score": 15
+        },
+        "complexity:walk": {
+          "severity": "warn",
+          "score": 20
+        },
+        "large_file": {
+          "severity": "warn",
+          "score": 7
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 9
+        }
+      }
     },
     "env_migrate.rs": {
       "offenders": 1,
@@ -173,17 +297,23 @@
       "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 5
+        }
+      }
     },
     "init.rs": {
       "offenders": 5,
       "worst_cc": 11,
-      "maintainability": 0.8,
-      "loc": 1315,
-      "complexity": 153,
-      "avg_complexity": 2.73,
-      "functions": 56,
-      "halstead_volume": 25234.31,
+      "maintainability": 0.0,
+      "loc": 1492,
+      "complexity": 172,
+      "avg_complexity": 2.53,
+      "functions": 68,
+      "halstead_volume": 28827.16,
       "has_referencing_test": true,
       "dep_count": 8,
       "coupling_efferent": 1,
@@ -191,7 +321,29 @@
       "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 1,
-      "duplicate_lines": 7
+      "duplicate_lines": 7,
+      "offender_marks": {
+        "complexity:prompt_language": {
+          "severity": "warn",
+          "score": 11
+        },
+        "complexity:run": {
+          "severity": "warn",
+          "score": 11
+        },
+        "duplication": {
+          "severity": "warn",
+          "score": 14
+        },
+        "large_file": {
+          "severity": "warn",
+          "score": 14
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 17
+        }
+      }
     },
     "install.rs": {
       "offenders": 2,
@@ -209,17 +361,45 @@
       "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "large_file": {
+          "severity": "warn",
+          "score": 8
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 16
+        }
+      }
+    },
+    "ish_sigsys.c": {
+      "offenders": 0,
+      "worst_cc": 1,
+      "maintainability": 56.2,
+      "loc": 17,
+      "complexity": 2,
+      "avg_complexity": 1.0,
+      "functions": 2,
+      "halstead_volume": 250.25,
+      "has_referencing_test": false,
+      "dep_count": 0,
+      "coupling_efferent": 0,
+      "coupling_afferent": 0,
+      "instability": 0.0,
+      "parse_health": 1.0,
+      "duplicate_groups": 0,
       "duplicate_lines": 0
     },
     "main.rs": {
       "offenders": 14,
       "worst_cc": 37,
       "maintainability": 0.0,
-      "loc": 3208,
-      "complexity": 669,
-      "avg_complexity": 2.72,
-      "functions": 246,
-      "halstead_volume": 129581.02,
+      "loc": 3268,
+      "complexity": 678,
+      "avg_complexity": 2.69,
+      "functions": 252,
+      "halstead_volume": 132698.28,
       "has_referencing_test": true,
       "dep_count": 39,
       "coupling_efferent": 21,
@@ -227,7 +407,65 @@
       "instability": 1.0,
       "parse_health": 1.0,
       "duplicate_groups": 3,
-      "duplicate_lines": 23
+      "duplicate_lines": 23,
+      "offender_marks": {
+        "complexity:clean_v2_binaries": {
+          "severity": "warn",
+          "score": 17
+        },
+        "complexity:handle_docs": {
+          "severity": "warn",
+          "score": 16
+        },
+        "complexity:handle_serve": {
+          "severity": "warn",
+          "score": 20
+        },
+        "complexity:handle_update": {
+          "severity": "warn",
+          "score": 16
+        },
+        "complexity:main": {
+          "severity": "error",
+          "score": 37
+        },
+        "complexity:resolve_cli": {
+          "severity": "warn",
+          "score": 19
+        },
+        "complexity:run_serve": {
+          "severity": "warn",
+          "score": 14
+        },
+        "complexity:sha256_of_file": {
+          "severity": "warn",
+          "score": 12
+        },
+        "complexity:start_language_server": {
+          "severity": "error",
+          "score": 26
+        },
+        "complexity:update_framework_package": {
+          "severity": "warn",
+          "score": 17
+        },
+        "complexity:version_majors": {
+          "severity": "warn",
+          "score": 12
+        },
+        "duplication": {
+          "severity": "warn",
+          "score": 16
+        },
+        "large_file": {
+          "severity": "warn",
+          "score": 32
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 63
+        }
+      }
     },
     "manifest.rs": {
       "offenders": 1,
@@ -245,22 +483,28 @@
       "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:framework_cli_path": {
+          "severity": "warn",
+          "score": 13
+        }
+      }
     },
     "metrics/analyze.rs": {
-      "offenders": 1,
+      "offenders": 0,
       "worst_cc": 7,
-      "maintainability": 33.2,
-      "loc": 90,
-      "complexity": 8,
-      "avg_complexity": 4.0,
-      "functions": 2,
-      "halstead_volume": 2351.13,
+      "maintainability": 33.1,
+      "loc": 91,
+      "complexity": 9,
+      "avg_complexity": 3.0,
+      "functions": 3,
+      "halstead_volume": 2445.04,
       "has_referencing_test": false,
       "dep_count": 1,
-      "coupling_efferent": 0,
+      "coupling_efferent": 1,
       "coupling_afferent": 1,
-      "instability": 0.0,
+      "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
       "duplicate_lines": 0
@@ -268,121 +512,221 @@
     "metrics/baseline.rs": {
       "offenders": 5,
       "worst_cc": 27,
-      "maintainability": 8.8,
-      "loc": 619,
-      "complexity": 108,
-      "avg_complexity": 3.6,
-      "functions": 30,
-      "halstead_volume": 17968.58,
+      "maintainability": 7.8,
+      "loc": 665,
+      "complexity": 125,
+      "avg_complexity": 3.38,
+      "functions": 37,
+      "halstead_volume": 20399.2,
       "has_referencing_test": true,
       "dep_count": 2,
-      "coupling_efferent": 0,
+      "coupling_efferent": 1,
       "coupling_afferent": 1,
-      "instability": 0.0,
+      "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:compute_delta": {
+          "severity": "warn",
+          "score": 14
+        },
+        "complexity:print_human": {
+          "severity": "warn",
+          "score": 11
+        },
+        "complexity:run": {
+          "severity": "error",
+          "score": 27
+        },
+        "large_file": {
+          "severity": "warn",
+          "score": 6
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 9
+        }
+      }
     },
     "metrics/clones.rs": {
-      "offenders": 2,
+      "offenders": 1,
       "worst_cc": 16,
       "maintainability": 24.6,
-      "loc": 168,
+      "loc": 169,
       "complexity": 39,
       "avg_complexity": 2.17,
       "functions": 18,
-      "halstead_volume": 6151.8,
+      "halstead_volume": 6181.9,
       "has_referencing_test": false,
       "dep_count": 3,
-      "coupling_efferent": 0,
+      "coupling_efferent": 1,
       "coupling_afferent": 1,
-      "instability": 0.0,
+      "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:collect_fragments": {
+          "severity": "warn",
+          "score": 16
+        }
+      }
     },
     "metrics/complexity.rs": {
-      "offenders": 3,
-      "worst_cc": 16,
-      "maintainability": 19.2,
-      "loc": 258,
-      "complexity": 87,
-      "avg_complexity": 3.95,
-      "functions": 22,
-      "halstead_volume": 8846.76,
+      "offenders": 2,
+      "worst_cc": 12,
+      "maintainability": 12.3,
+      "loc": 432,
+      "complexity": 177,
+      "avg_complexity": 3.54,
+      "functions": 50,
+      "halstead_volume": 17664.87,
       "has_referencing_test": false,
       "dep_count": 1,
-      "coupling_efferent": 0,
+      "coupling_efferent": 1,
       "coupling_afferent": 1,
-      "instability": 0.0,
+      "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:c_declarator_name": {
+          "severity": "warn",
+          "score": 12
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 12
+        }
+      }
     },
     "metrics/discovery.rs": {
-      "offenders": 6,
+      "offenders": 5,
       "worst_cc": 22,
-      "maintainability": 22.3,
-      "loc": 200,
-      "complexity": 90,
-      "avg_complexity": 4.09,
-      "functions": 22,
-      "halstead_volume": 7185.22,
+      "maintainability": 20.7,
+      "loc": 223,
+      "complexity": 107,
+      "avg_complexity": 3.82,
+      "functions": 28,
+      "halstead_volume": 8525.91,
       "has_referencing_test": false,
       "dep_count": 1,
-      "coupling_efferent": 0,
+      "coupling_efferent": 1,
       "coupling_afferent": 1,
-      "instability": 0.0,
+      "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:is_default_non_production_source": {
+          "severity": "warn",
+          "score": 13
+        },
+        "complexity:matches_bytes": {
+          "severity": "error",
+          "score": 22
+        },
+        "complexity:resolve_targets": {
+          "severity": "warn",
+          "score": 15
+        },
+        "complexity:walk_dir": {
+          "severity": "warn",
+          "score": 17
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 7
+        }
+      }
     },
     "metrics/halstead.rs": {
       "offenders": 6,
       "worst_cc": 17,
-      "maintainability": 17.9,
-      "loc": 285,
-      "complexity": 107,
-      "avg_complexity": 7.13,
-      "functions": 15,
-      "halstead_volume": 8664.06,
+      "maintainability": 16.4,
+      "loc": 323,
+      "complexity": 116,
+      "avg_complexity": 6.44,
+      "functions": 18,
+      "halstead_volume": 9824.33,
       "has_referencing_test": true,
       "dep_count": 1,
-      "coupling_efferent": 0,
+      "coupling_efferent": 1,
       "coupling_afferent": 1,
-      "instability": 0.0,
+      "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:py_aug_name": {
+          "severity": "warn",
+          "score": 14
+        },
+        "complexity:py_binop_name": {
+          "severity": "warn",
+          "score": 14
+        },
+        "complexity:py_compare_ops": {
+          "severity": "warn",
+          "score": 17
+        },
+        "complexity:py_halstead_operator": {
+          "severity": "warn",
+          "score": 14
+        },
+        "complexity:py_identifier_is_operand": {
+          "severity": "warn",
+          "score": 12
+        },
+        "low_maintainability": {
+          "severity": "error",
+          "score": 33
+        }
+      }
     },
     "metrics/imports.rs": {
-      "offenders": 5,
+      "offenders": 3,
       "worst_cc": 14,
-      "maintainability": 15.1,
-      "loc": 355,
-      "complexity": 137,
-      "avg_complexity": 4.57,
-      "functions": 30,
-      "halstead_volume": 12176.02,
+      "maintainability": 11.5,
+      "loc": 467,
+      "complexity": 192,
+      "avg_complexity": 3.62,
+      "functions": 53,
+      "halstead_volume": 18227.1,
       "has_referencing_test": false,
       "dep_count": 1,
-      "coupling_efferent": 0,
+      "coupling_efferent": 1,
       "coupling_afferent": 1,
-      "instability": 0.0,
+      "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:php_import_specs": {
+          "severity": "warn",
+          "score": 13
+        },
+        "complexity:py_import_specs": {
+          "severity": "warn",
+          "score": 14
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 13
+        }
+      }
     },
     "metrics/lang.rs": {
-      "offenders": 1,
+      "offenders": 0,
       "worst_cc": 10,
-      "maintainability": 37.9,
-      "loc": 56,
-      "complexity": 29,
-      "avg_complexity": 3.63,
-      "functions": 8,
-      "halstead_volume": 2221.99,
-      "has_referencing_test": false,
+      "maintainability": 30.3,
+      "loc": 101,
+      "complexity": 48,
+      "avg_complexity": 3.69,
+      "functions": 13,
+      "halstead_volume": 4422.94,
+      "has_referencing_test": true,
       "dep_count": 1,
       "coupling_efferent": 0,
       "coupling_afferent": 1,
@@ -395,22 +739,32 @@
       "offenders": 2,
       "worst_cc": 7,
       "maintainability": 0.0,
-      "loc": 1819,
-      "complexity": 214,
-      "avg_complexity": 1.3,
-      "functions": 165,
-      "halstead_volume": 80492.71,
+      "loc": 2479,
+      "complexity": 291,
+      "avg_complexity": 1.22,
+      "functions": 238,
+      "halstead_volume": 117295.56,
       "has_referencing_test": true,
-      "dep_count": 29,
+      "dep_count": 30,
       "coupling_efferent": 11,
-      "coupling_afferent": 1,
-      "instability": 0.917,
+      "coupling_afferent": 11,
+      "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "large_file": {
+          "severity": "warn",
+          "score": 24
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 59
+        }
+      }
     },
     "metrics/offenders.rs": {
-      "offenders": 2,
+      "offenders": 1,
       "worst_cc": 11,
       "maintainability": 23.7,
       "loc": 192,
@@ -420,48 +774,66 @@
       "halstead_volume": 5226.88,
       "has_referencing_test": false,
       "dep_count": 1,
-      "coupling_efferent": 0,
+      "coupling_efferent": 1,
       "coupling_afferent": 1,
-      "instability": 0.0,
+      "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:build_offenders": {
+          "severity": "warn",
+          "score": 11
+        }
+      }
     },
     "metrics/report.rs": {
-      "offenders": 2,
-      "worst_cc": 15,
-      "maintainability": 26.3,
-      "loc": 148,
-      "complexity": 26,
-      "avg_complexity": 2.6,
-      "functions": 10,
-      "halstead_volume": 5250.37,
+      "offenders": 1,
+      "worst_cc": 16,
+      "maintainability": 26.1,
+      "loc": 149,
+      "complexity": 29,
+      "avg_complexity": 2.64,
+      "functions": 11,
+      "halstead_volume": 5451.35,
       "has_referencing_test": false,
       "dep_count": 1,
-      "coupling_efferent": 0,
+      "coupling_efferent": 1,
       "coupling_afferent": 1,
-      "instability": 0.0,
+      "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:analyze_targets": {
+          "severity": "warn",
+          "score": 16
+        }
+      }
     },
     "metrics/tests_index.rs": {
       "offenders": 1,
-      "worst_cc": 15,
-      "maintainability": 23.9,
-      "loc": 183,
-      "complexity": 61,
-      "avg_complexity": 3.21,
-      "functions": 19,
-      "halstead_volume": 5731.42,
+      "worst_cc": 9,
+      "maintainability": 20.8,
+      "loc": 228,
+      "complexity": 87,
+      "avg_complexity": 2.81,
+      "functions": 31,
+      "halstead_volume": 8182.82,
       "has_referencing_test": true,
       "dep_count": 1,
-      "coupling_efferent": 0,
+      "coupling_efferent": 1,
       "coupling_afferent": 1,
-      "instability": 0.0,
+      "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 7
+        }
+      }
     },
     "rag.rs": {
       "offenders": 3,
@@ -479,10 +851,24 @@
       "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:check_import_drift": {
+          "severity": "warn",
+          "score": 12
+        },
+        "complexity:derive_query_for_file": {
+          "severity": "warn",
+          "score": 20
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 7
+        }
+      }
     },
     "scss.rs": {
-      "offenders": 2,
+      "offenders": 1,
       "worst_cc": 12,
       "maintainability": 34.8,
       "loc": 82,
@@ -497,7 +883,13 @@
       "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:compile_dir": {
+          "severity": "warn",
+          "score": 12
+        }
+      }
     },
     "session.rs": {
       "offenders": 6,
@@ -515,17 +907,43 @@
       "instability": 0.0,
       "parse_health": 1.0,
       "duplicate_groups": 4,
-      "duplicate_lines": 32
+      "duplicate_lines": 32,
+      "offender_marks": {
+        "complexity:commit_session": {
+          "severity": "warn",
+          "score": 18
+        },
+        "complexity:diff_session": {
+          "severity": "warn",
+          "score": 13
+        },
+        "duplication": {
+          "severity": "warn",
+          "score": 12
+        },
+        "duplication#2": {
+          "severity": "warn",
+          "score": 20
+        },
+        "large_file": {
+          "severity": "warn",
+          "score": 5
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 13
+        }
+      }
     },
     "setup.rs": {
       "offenders": 7,
       "worst_cc": 25,
       "maintainability": 0.0,
-      "loc": 1357,
-      "complexity": 356,
-      "avg_complexity": 3.27,
+      "loc": 1379,
+      "complexity": 358,
+      "avg_complexity": 3.28,
       "functions": 109,
-      "halstead_volume": 48859.56,
+      "halstead_volume": 49280.85,
       "has_referencing_test": true,
       "dep_count": 10,
       "coupling_efferent": 1,
@@ -533,35 +951,87 @@
       "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:elevated_answers": {
+          "severity": "warn",
+          "score": 11
+        },
+        "complexity:print_plan": {
+          "severity": "warn",
+          "score": 19
+        },
+        "complexity:run_first_install": {
+          "severity": "warn",
+          "score": 11
+        },
+        "complexity:run_quick": {
+          "severity": "warn",
+          "score": 12
+        },
+        "complexity:write_project_claude_md": {
+          "severity": "error",
+          "score": 25
+        },
+        "large_file": {
+          "severity": "warn",
+          "score": 13
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 27
+        }
+      }
     },
     "skills.rs": {
       "offenders": 5,
-      "worst_cc": 17,
-      "maintainability": 9.4,
-      "loc": 570,
-      "complexity": 156,
-      "avg_complexity": 2.4,
-      "functions": 65,
-      "halstead_volume": 20358.88,
+      "worst_cc": 15,
+      "maintainability": 4.2,
+      "loc": 844,
+      "complexity": 217,
+      "avg_complexity": 2.28,
+      "functions": 95,
+      "halstead_volume": 33600.8,
       "has_referencing_test": true,
-      "dep_count": 6,
+      "dep_count": 8,
       "coupling_efferent": 1,
       "coupling_afferent": 1,
       "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:fetch_manifest_entries": {
+          "severity": "warn",
+          "score": 11
+        },
+        "complexity:install_inner": {
+          "severity": "warn",
+          "score": 15
+        },
+        "complexity:publish": {
+          "severity": "warn",
+          "score": 13
+        },
+        "large_file": {
+          "severity": "warn",
+          "score": 8
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 23
+        }
+      }
     },
     "uninstall.rs": {
       "offenders": 2,
       "worst_cc": 11,
-      "maintainability": 22.5,
-      "loc": 206,
-      "complexity": 59,
-      "avg_complexity": 2.81,
-      "functions": 21,
-      "halstead_volume": 6449.11,
+      "maintainability": 22.6,
+      "loc": 204,
+      "complexity": 60,
+      "avg_complexity": 2.73,
+      "functions": 22,
+      "halstead_volume": 6420.23,
       "has_referencing_test": true,
       "dep_count": 6,
       "coupling_efferent": 1,
@@ -569,7 +1039,17 @@
       "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:run": {
+          "severity": "warn",
+          "score": 11
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 5
+        }
+      }
     },
     "upgrade.rs": {
       "offenders": 3,
@@ -587,13 +1067,27 @@
       "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 0,
-      "duplicate_lines": 0
+      "duplicate_lines": 0,
+      "offender_marks": {
+        "complexity:delegate_upgrade": {
+          "severity": "warn",
+          "score": 11
+        },
+        "complexity:detect_v2_project": {
+          "severity": "warn",
+          "score": 13
+        },
+        "low_maintainability": {
+          "severity": "error",
+          "score": 32
+        }
+      }
     },
     "watcher.rs": {
       "offenders": 5,
       "worst_cc": 13,
       "maintainability": 12.6,
-      "loc": 467,
+      "loc": 468,
       "complexity": 94,
       "avg_complexity": 2.14,
       "functions": 44,
@@ -605,7 +1099,29 @@
       "instability": 0.5,
       "parse_health": 1.0,
       "duplicate_groups": 4,
-      "duplicate_lines": 42
+      "duplicate_lines": 42,
+      "offender_marks": {
+        "complexity:handle_fs_event": {
+          "severity": "warn",
+          "score": 12
+        },
+        "complexity:watch_scss": {
+          "severity": "warn",
+          "score": 13
+        },
+        "duplication": {
+          "severity": "warn",
+          "score": 30
+        },
+        "duplication#2": {
+          "severity": "warn",
+          "score": 12
+        },
+        "too_many_functions": {
+          "severity": "warn",
+          "score": 11
+        }
+      }
     }
   },
   "trend": [
@@ -650,6 +1166,17 @@
       "avg_complexity": 2.73,
       "avg_maintainability": 16.4,
       "total_offenders": 117,
+      "duplicate_blocks": 8,
+      "duplicate_lines": 98
+    },
+    {
+      "at": 1793083933,
+      "tool_version": "3.8.108",
+      "files_analyzed": 33,
+      "total_functions": 1431,
+      "avg_complexity": 2.71,
+      "avg_maintainability": 16.1,
+      "total_offenders": 116,
       "duplicate_blocks": 8,
       "duplicate_lines": 98
     }
@@ -3085,6 +3612,1131 @@
           "parse_health": 1.0,
           "duplicate_groups": 4,
           "duplicate_lines": 42
+        }
+      }
+    },
+    {
+      "snapshot": {
+        "at": 1796622478,
+        "tool_version": "3.8.117",
+        "files_analyzed": 35,
+        "total_functions": 1664,
+        "avg_complexity": 2.59,
+        "avg_maintainability": 16.7,
+        "total_offenders": 114,
+        "duplicate_blocks": 8,
+        "duplicate_lines": 75
+      },
+      "files": {
+        "ai_gateway.rs": {
+          "offenders": 2,
+          "worst_cc": 11,
+          "maintainability": 17.6,
+          "loc": 301,
+          "complexity": 47,
+          "avg_complexity": 2.24,
+          "functions": 21,
+          "halstead_volume": 9952.14,
+          "has_referencing_test": true,
+          "dep_count": 7,
+          "coupling_efferent": 2,
+          "coupling_afferent": 1,
+          "instability": 0.667,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:serve": {
+              "severity": "warn",
+              "score": 11
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 5
+            }
+          }
+        },
+        "auth.rs": {
+          "offenders": 1,
+          "worst_cc": 10,
+          "maintainability": 17.2,
+          "loc": 314,
+          "complexity": 89,
+          "avg_complexity": 2.02,
+          "functions": 44,
+          "halstead_volume": 10208.63,
+          "has_referencing_test": true,
+          "dep_count": 9,
+          "coupling_efferent": 1,
+          "coupling_afferent": 2,
+          "instability": 0.333,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 11
+            }
+          }
+        },
+        "codeql.rs": {
+          "offenders": 1,
+          "worst_cc": 13,
+          "maintainability": 21.4,
+          "loc": 219,
+          "complexity": 56,
+          "avg_complexity": 3.11,
+          "functions": 18,
+          "halstead_volume": 7479.12,
+          "has_referencing_test": true,
+          "dep_count": 5,
+          "coupling_efferent": 0,
+          "coupling_afferent": 1,
+          "instability": 0.0,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:run": {
+              "severity": "warn",
+              "score": 13
+            }
+          }
+        },
+        "codeql_tests.rs": {
+          "offenders": 0,
+          "worst_cc": 2,
+          "maintainability": 32.7,
+          "loc": 96,
+          "complexity": 13,
+          "avg_complexity": 1.08,
+          "functions": 12,
+          "halstead_volume": 2642.66,
+          "has_referencing_test": true,
+          "dep_count": 2,
+          "coupling_efferent": 0,
+          "coupling_afferent": 0,
+          "instability": 0.0,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0
+        },
+        "console.rs": {
+          "offenders": 2,
+          "worst_cc": 8,
+          "maintainability": 10.2,
+          "loc": 534,
+          "complexity": 141,
+          "avg_complexity": 1.88,
+          "functions": 75,
+          "halstead_volume": 19617.68,
+          "has_referencing_test": true,
+          "dep_count": 3,
+          "coupling_efferent": 0,
+          "coupling_afferent": 15,
+          "instability": 0.0,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "large_file": {
+              "severity": "warn",
+              "score": 5
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 18
+            }
+          }
+        },
+        "deploy.rs": {
+          "offenders": 5,
+          "worst_cc": 17,
+          "maintainability": 6.5,
+          "loc": 737,
+          "complexity": 165,
+          "avg_complexity": 2.17,
+          "functions": 76,
+          "halstead_volume": 23857.96,
+          "has_referencing_test": true,
+          "dep_count": 6,
+          "coupling_efferent": 2,
+          "coupling_afferent": 1,
+          "instability": 0.667,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:emit_docker": {
+              "severity": "warn",
+              "score": 14
+            },
+            "complexity:php_code_only": {
+              "severity": "warn",
+              "score": 13
+            },
+            "complexity:run": {
+              "severity": "warn",
+              "score": 17
+            },
+            "large_file": {
+              "severity": "warn",
+              "score": 7
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 19
+            }
+          }
+        },
+        "detect.rs": {
+          "offenders": 0,
+          "worst_cc": 10,
+          "maintainability": 21.7,
+          "loc": 217,
+          "complexity": 68,
+          "avg_complexity": 3.58,
+          "functions": 19,
+          "halstead_volume": 6772.85,
+          "has_referencing_test": true,
+          "dep_count": 3,
+          "coupling_efferent": 0,
+          "coupling_afferent": 3,
+          "instability": 0.0,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0
+        },
+        "doctor.rs": {
+          "offenders": 7,
+          "worst_cc": 15,
+          "maintainability": 5.9,
+          "loc": 806,
+          "complexity": 152,
+          "avg_complexity": 2.81,
+          "functions": 54,
+          "halstead_volume": 21697.91,
+          "has_referencing_test": true,
+          "dep_count": 5,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 4,
+          "duplicate_lines": 46,
+          "offender_marks": {
+            "complexity:check_skills_currency": {
+              "severity": "warn",
+              "score": 15
+            },
+            "complexity:check_tool_skills_currency": {
+              "severity": "warn",
+              "score": 13
+            },
+            "complexity:print_cli_table": {
+              "severity": "warn",
+              "score": 11
+            },
+            "duplication": {
+              "severity": "warn",
+              "score": 16
+            },
+            "duplication#2": {
+              "severity": "warn",
+              "score": 30
+            },
+            "large_file": {
+              "severity": "warn",
+              "score": 8
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 13
+            }
+          }
+        },
+        "env_config.rs": {
+          "offenders": 5,
+          "worst_cc": 20,
+          "maintainability": 6.4,
+          "loc": 722,
+          "complexity": 113,
+          "avg_complexity": 3.14,
+          "functions": 36,
+          "halstead_volume": 25086.05,
+          "has_referencing_test": true,
+          "dep_count": 7,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:build_database_url": {
+              "severity": "warn",
+              "score": 11
+            },
+            "complexity:run": {
+              "severity": "warn",
+              "score": 15
+            },
+            "complexity:walk": {
+              "severity": "warn",
+              "score": 20
+            },
+            "large_file": {
+              "severity": "warn",
+              "score": 7
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 9
+            }
+          }
+        },
+        "env_migrate.rs": {
+          "offenders": 1,
+          "worst_cc": 9,
+          "maintainability": 17.8,
+          "loc": 317,
+          "complexity": 55,
+          "avg_complexity": 2.62,
+          "functions": 21,
+          "halstead_volume": 7831.36,
+          "has_referencing_test": true,
+          "dep_count": 6,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 5
+            }
+          }
+        },
+        "init.rs": {
+          "offenders": 5,
+          "worst_cc": 11,
+          "maintainability": 0.0,
+          "loc": 1492,
+          "complexity": 172,
+          "avg_complexity": 2.53,
+          "functions": 68,
+          "halstead_volume": 28827.16,
+          "has_referencing_test": true,
+          "dep_count": 8,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 1,
+          "duplicate_lines": 7,
+          "offender_marks": {
+            "complexity:prompt_language": {
+              "severity": "warn",
+              "score": 11
+            },
+            "complexity:run": {
+              "severity": "warn",
+              "score": 11
+            },
+            "duplication": {
+              "severity": "warn",
+              "score": 14
+            },
+            "large_file": {
+              "severity": "warn",
+              "score": 14
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 17
+            }
+          }
+        },
+        "install.rs": {
+          "offenders": 2,
+          "worst_cc": 10,
+          "maintainability": 5.0,
+          "loc": 834,
+          "complexity": 201,
+          "avg_complexity": 3.05,
+          "functions": 66,
+          "halstead_volume": 25395.23,
+          "has_referencing_test": true,
+          "dep_count": 3,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "large_file": {
+              "severity": "warn",
+              "score": 8
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 16
+            }
+          }
+        },
+        "ish_sigsys.c": {
+          "offenders": 0,
+          "worst_cc": 1,
+          "maintainability": 56.2,
+          "loc": 17,
+          "complexity": 2,
+          "avg_complexity": 1.0,
+          "functions": 2,
+          "halstead_volume": 250.25,
+          "has_referencing_test": false,
+          "dep_count": 0,
+          "coupling_efferent": 0,
+          "coupling_afferent": 0,
+          "instability": 0.0,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0
+        },
+        "main.rs": {
+          "offenders": 14,
+          "worst_cc": 37,
+          "maintainability": 0.0,
+          "loc": 3268,
+          "complexity": 678,
+          "avg_complexity": 2.69,
+          "functions": 252,
+          "halstead_volume": 132698.28,
+          "has_referencing_test": true,
+          "dep_count": 39,
+          "coupling_efferent": 21,
+          "coupling_afferent": 0,
+          "instability": 1.0,
+          "parse_health": 1.0,
+          "duplicate_groups": 3,
+          "duplicate_lines": 23,
+          "offender_marks": {
+            "complexity:clean_v2_binaries": {
+              "severity": "warn",
+              "score": 17
+            },
+            "complexity:handle_docs": {
+              "severity": "warn",
+              "score": 16
+            },
+            "complexity:handle_serve": {
+              "severity": "warn",
+              "score": 20
+            },
+            "complexity:handle_update": {
+              "severity": "warn",
+              "score": 16
+            },
+            "complexity:main": {
+              "severity": "error",
+              "score": 37
+            },
+            "complexity:resolve_cli": {
+              "severity": "warn",
+              "score": 19
+            },
+            "complexity:run_serve": {
+              "severity": "warn",
+              "score": 14
+            },
+            "complexity:sha256_of_file": {
+              "severity": "warn",
+              "score": 12
+            },
+            "complexity:start_language_server": {
+              "severity": "error",
+              "score": 26
+            },
+            "complexity:update_framework_package": {
+              "severity": "warn",
+              "score": 17
+            },
+            "complexity:version_majors": {
+              "severity": "warn",
+              "score": 12
+            },
+            "duplication": {
+              "severity": "warn",
+              "score": 16
+            },
+            "large_file": {
+              "severity": "warn",
+              "score": 32
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 63
+            }
+          }
+        },
+        "manifest.rs": {
+          "offenders": 1,
+          "worst_cc": 13,
+          "maintainability": 22.6,
+          "loc": 203,
+          "complexity": 42,
+          "avg_complexity": 2.63,
+          "functions": 16,
+          "halstead_volume": 6517.65,
+          "has_referencing_test": true,
+          "dep_count": 5,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:framework_cli_path": {
+              "severity": "warn",
+              "score": 13
+            }
+          }
+        },
+        "metrics/analyze.rs": {
+          "offenders": 0,
+          "worst_cc": 7,
+          "maintainability": 33.1,
+          "loc": 91,
+          "complexity": 9,
+          "avg_complexity": 3.0,
+          "functions": 3,
+          "halstead_volume": 2445.04,
+          "has_referencing_test": false,
+          "dep_count": 1,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0
+        },
+        "metrics/baseline.rs": {
+          "offenders": 5,
+          "worst_cc": 27,
+          "maintainability": 7.8,
+          "loc": 665,
+          "complexity": 125,
+          "avg_complexity": 3.38,
+          "functions": 37,
+          "halstead_volume": 20399.2,
+          "has_referencing_test": true,
+          "dep_count": 2,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:compute_delta": {
+              "severity": "warn",
+              "score": 14
+            },
+            "complexity:print_human": {
+              "severity": "warn",
+              "score": 11
+            },
+            "complexity:run": {
+              "severity": "error",
+              "score": 27
+            },
+            "large_file": {
+              "severity": "warn",
+              "score": 6
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 9
+            }
+          }
+        },
+        "metrics/clones.rs": {
+          "offenders": 1,
+          "worst_cc": 16,
+          "maintainability": 24.6,
+          "loc": 169,
+          "complexity": 39,
+          "avg_complexity": 2.17,
+          "functions": 18,
+          "halstead_volume": 6181.9,
+          "has_referencing_test": false,
+          "dep_count": 3,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:collect_fragments": {
+              "severity": "warn",
+              "score": 16
+            }
+          }
+        },
+        "metrics/complexity.rs": {
+          "offenders": 2,
+          "worst_cc": 12,
+          "maintainability": 12.3,
+          "loc": 432,
+          "complexity": 177,
+          "avg_complexity": 3.54,
+          "functions": 50,
+          "halstead_volume": 17664.87,
+          "has_referencing_test": false,
+          "dep_count": 1,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:c_declarator_name": {
+              "severity": "warn",
+              "score": 12
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 12
+            }
+          }
+        },
+        "metrics/discovery.rs": {
+          "offenders": 5,
+          "worst_cc": 22,
+          "maintainability": 20.7,
+          "loc": 223,
+          "complexity": 107,
+          "avg_complexity": 3.82,
+          "functions": 28,
+          "halstead_volume": 8525.91,
+          "has_referencing_test": false,
+          "dep_count": 1,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:is_default_non_production_source": {
+              "severity": "warn",
+              "score": 13
+            },
+            "complexity:matches_bytes": {
+              "severity": "error",
+              "score": 22
+            },
+            "complexity:resolve_targets": {
+              "severity": "warn",
+              "score": 15
+            },
+            "complexity:walk_dir": {
+              "severity": "warn",
+              "score": 17
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 7
+            }
+          }
+        },
+        "metrics/halstead.rs": {
+          "offenders": 6,
+          "worst_cc": 17,
+          "maintainability": 16.4,
+          "loc": 323,
+          "complexity": 116,
+          "avg_complexity": 6.44,
+          "functions": 18,
+          "halstead_volume": 9824.33,
+          "has_referencing_test": true,
+          "dep_count": 1,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:py_aug_name": {
+              "severity": "warn",
+              "score": 14
+            },
+            "complexity:py_binop_name": {
+              "severity": "warn",
+              "score": 14
+            },
+            "complexity:py_compare_ops": {
+              "severity": "warn",
+              "score": 17
+            },
+            "complexity:py_halstead_operator": {
+              "severity": "warn",
+              "score": 14
+            },
+            "complexity:py_identifier_is_operand": {
+              "severity": "warn",
+              "score": 12
+            },
+            "low_maintainability": {
+              "severity": "error",
+              "score": 33
+            }
+          }
+        },
+        "metrics/imports.rs": {
+          "offenders": 3,
+          "worst_cc": 14,
+          "maintainability": 11.5,
+          "loc": 467,
+          "complexity": 192,
+          "avg_complexity": 3.62,
+          "functions": 53,
+          "halstead_volume": 18227.1,
+          "has_referencing_test": false,
+          "dep_count": 1,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:php_import_specs": {
+              "severity": "warn",
+              "score": 13
+            },
+            "complexity:py_import_specs": {
+              "severity": "warn",
+              "score": 14
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 13
+            }
+          }
+        },
+        "metrics/lang.rs": {
+          "offenders": 0,
+          "worst_cc": 10,
+          "maintainability": 30.3,
+          "loc": 101,
+          "complexity": 48,
+          "avg_complexity": 3.69,
+          "functions": 13,
+          "halstead_volume": 4422.94,
+          "has_referencing_test": true,
+          "dep_count": 1,
+          "coupling_efferent": 0,
+          "coupling_afferent": 1,
+          "instability": 0.0,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0
+        },
+        "metrics/mod.rs": {
+          "offenders": 2,
+          "worst_cc": 7,
+          "maintainability": 0.0,
+          "loc": 2479,
+          "complexity": 291,
+          "avg_complexity": 1.22,
+          "functions": 238,
+          "halstead_volume": 117295.56,
+          "has_referencing_test": true,
+          "dep_count": 30,
+          "coupling_efferent": 11,
+          "coupling_afferent": 11,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "large_file": {
+              "severity": "warn",
+              "score": 24
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 59
+            }
+          }
+        },
+        "metrics/offenders.rs": {
+          "offenders": 1,
+          "worst_cc": 11,
+          "maintainability": 23.7,
+          "loc": 192,
+          "complexity": 35,
+          "avg_complexity": 3.18,
+          "functions": 11,
+          "halstead_volume": 5226.88,
+          "has_referencing_test": false,
+          "dep_count": 1,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:build_offenders": {
+              "severity": "warn",
+              "score": 11
+            }
+          }
+        },
+        "metrics/report.rs": {
+          "offenders": 1,
+          "worst_cc": 16,
+          "maintainability": 26.1,
+          "loc": 149,
+          "complexity": 29,
+          "avg_complexity": 2.64,
+          "functions": 11,
+          "halstead_volume": 5451.35,
+          "has_referencing_test": false,
+          "dep_count": 1,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:analyze_targets": {
+              "severity": "warn",
+              "score": 16
+            }
+          }
+        },
+        "metrics/tests_index.rs": {
+          "offenders": 1,
+          "worst_cc": 9,
+          "maintainability": 20.8,
+          "loc": 228,
+          "complexity": 87,
+          "avg_complexity": 2.81,
+          "functions": 31,
+          "halstead_volume": 8182.82,
+          "has_referencing_test": true,
+          "dep_count": 1,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 7
+            }
+          }
+        },
+        "rag.rs": {
+          "offenders": 3,
+          "worst_cc": 20,
+          "maintainability": 14.9,
+          "loc": 362,
+          "complexity": 98,
+          "avg_complexity": 3.27,
+          "functions": 30,
+          "halstead_volume": 13110.03,
+          "has_referencing_test": true,
+          "dep_count": 3,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:check_import_drift": {
+              "severity": "warn",
+              "score": 12
+            },
+            "complexity:derive_query_for_file": {
+              "severity": "warn",
+              "score": 20
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 7
+            }
+          }
+        },
+        "scss.rs": {
+          "offenders": 1,
+          "worst_cc": 12,
+          "maintainability": 34.8,
+          "loc": 82,
+          "complexity": 19,
+          "avg_complexity": 4.75,
+          "functions": 4,
+          "halstead_volume": 1805.36,
+          "has_referencing_test": false,
+          "dep_count": 4,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:compile_dir": {
+              "severity": "warn",
+              "score": 12
+            }
+          }
+        },
+        "session.rs": {
+          "offenders": 6,
+          "worst_cc": 18,
+          "maintainability": 9.0,
+          "loc": 590,
+          "complexity": 131,
+          "avg_complexity": 2.43,
+          "functions": 54,
+          "halstead_volume": 20715.98,
+          "has_referencing_test": true,
+          "dep_count": 7,
+          "coupling_efferent": 0,
+          "coupling_afferent": 2,
+          "instability": 0.0,
+          "parse_health": 1.0,
+          "duplicate_groups": 4,
+          "duplicate_lines": 32,
+          "offender_marks": {
+            "complexity:commit_session": {
+              "severity": "warn",
+              "score": 18
+            },
+            "complexity:diff_session": {
+              "severity": "warn",
+              "score": 13
+            },
+            "duplication": {
+              "severity": "warn",
+              "score": 12
+            },
+            "duplication#2": {
+              "severity": "warn",
+              "score": 20
+            },
+            "large_file": {
+              "severity": "warn",
+              "score": 5
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 13
+            }
+          }
+        },
+        "setup.rs": {
+          "offenders": 7,
+          "worst_cc": 25,
+          "maintainability": 0.0,
+          "loc": 1379,
+          "complexity": 358,
+          "avg_complexity": 3.28,
+          "functions": 109,
+          "halstead_volume": 49280.85,
+          "has_referencing_test": true,
+          "dep_count": 10,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:elevated_answers": {
+              "severity": "warn",
+              "score": 11
+            },
+            "complexity:print_plan": {
+              "severity": "warn",
+              "score": 19
+            },
+            "complexity:run_first_install": {
+              "severity": "warn",
+              "score": 11
+            },
+            "complexity:run_quick": {
+              "severity": "warn",
+              "score": 12
+            },
+            "complexity:write_project_claude_md": {
+              "severity": "error",
+              "score": 25
+            },
+            "large_file": {
+              "severity": "warn",
+              "score": 13
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 27
+            }
+          }
+        },
+        "skills.rs": {
+          "offenders": 5,
+          "worst_cc": 15,
+          "maintainability": 4.2,
+          "loc": 844,
+          "complexity": 217,
+          "avg_complexity": 2.28,
+          "functions": 95,
+          "halstead_volume": 33600.8,
+          "has_referencing_test": true,
+          "dep_count": 8,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:fetch_manifest_entries": {
+              "severity": "warn",
+              "score": 11
+            },
+            "complexity:install_inner": {
+              "severity": "warn",
+              "score": 15
+            },
+            "complexity:publish": {
+              "severity": "warn",
+              "score": 13
+            },
+            "large_file": {
+              "severity": "warn",
+              "score": 8
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 23
+            }
+          }
+        },
+        "uninstall.rs": {
+          "offenders": 2,
+          "worst_cc": 11,
+          "maintainability": 22.6,
+          "loc": 204,
+          "complexity": 60,
+          "avg_complexity": 2.73,
+          "functions": 22,
+          "halstead_volume": 6420.23,
+          "has_referencing_test": true,
+          "dep_count": 6,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:run": {
+              "severity": "warn",
+              "score": 11
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 5
+            }
+          }
+        },
+        "upgrade.rs": {
+          "offenders": 3,
+          "worst_cc": 13,
+          "maintainability": 17.2,
+          "loc": 329,
+          "complexity": 76,
+          "avg_complexity": 5.07,
+          "functions": 15,
+          "halstead_volume": 7596.8,
+          "has_referencing_test": true,
+          "dep_count": 5,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 0,
+          "duplicate_lines": 0,
+          "offender_marks": {
+            "complexity:delegate_upgrade": {
+              "severity": "warn",
+              "score": 11
+            },
+            "complexity:detect_v2_project": {
+              "severity": "warn",
+              "score": 13
+            },
+            "low_maintainability": {
+              "severity": "error",
+              "score": 32
+            }
+          }
+        },
+        "watcher.rs": {
+          "offenders": 5,
+          "worst_cc": 13,
+          "maintainability": 12.6,
+          "loc": 468,
+          "complexity": 94,
+          "avg_complexity": 2.14,
+          "functions": 44,
+          "halstead_volume": 13204.26,
+          "has_referencing_test": true,
+          "dep_count": 12,
+          "coupling_efferent": 1,
+          "coupling_afferent": 1,
+          "instability": 0.5,
+          "parse_health": 1.0,
+          "duplicate_groups": 4,
+          "duplicate_lines": 42,
+          "offender_marks": {
+            "complexity:handle_fs_event": {
+              "severity": "warn",
+              "score": 12
+            },
+            "complexity:watch_scss": {
+              "severity": "warn",
+              "score": 13
+            },
+            "duplication": {
+              "severity": "warn",
+              "score": 30
+            },
+            "duplication#2": {
+              "severity": "warn",
+              "score": 12
+            },
+            "too_many_functions": {
+              "severity": "warn",
+              "score": 11
+            }
+          }
         }
       }
     }

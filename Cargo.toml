@@ -83,6 +83,10 @@ tree-sitter-typescript = "0.23"
 # Rust itself. Until this landed the metrics engine could not measure its own
 # implementation language — `tina4 metrics` on this repo saw zero files.
 tree-sitter-rust = "0.24"
+# C and C++ (both MIT, tree-sitter org). Measured against the Firebird engine
+# source before being wired in - see plan/metrics-c-cpp.md.
+tree-sitter-c = "0.24"
+tree-sitter-cpp = "0.23"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

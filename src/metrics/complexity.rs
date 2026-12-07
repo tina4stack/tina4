@@ -152,137 +152,142 @@ pub(crate) fn is_decision(node: Node, lang: Lang, src: &[u8]) -> u32 {
     if !node.is_named() {
         return 0;
     }
+    // One function per language keeps each grammar's node kinds together and
+    // keeps this dispatcher from growing a branch per kind as languages arrive.
+    let decided = match lang {
+        Lang::Python => python_decision(node.kind()),
+        Lang::Php => php_decision(node, src),
+        Lang::Ruby => ruby_decision(node, src),
+        Lang::Ts => ts_decision(node, src),
+        Lang::Rust => rust_decision(node, src),
+        Lang::C | Lang::Cpp => c_family_decision(node, src),
+    };
+    decided as u32
+}
+
+/// `&&` / `||` (and `and` / `or`) under the grammar's binary-expression kind.
+fn is_boolean_kind(node: Node, binary_kind: &str, src: &[u8]) -> bool {
+    node.kind() == binary_kind && is_boolean_binary(node, src)
+}
+
+fn python_decision(k: &str) -> bool {
+    matches!(
+        k,
+        "if_statement"
+            | "elif_clause"
+            | "for_statement"
+            | "while_statement"
+            | "except_clause"
+            | "assert_statement"
+            | "conditional_expression"
+            | "boolean_operator"
+            | "for_in_clause"
+            | "if_clause"
+    )
+}
+
+fn php_decision(node: Node, src: &[u8]) -> bool {
+    matches!(
+        node.kind(),
+        "if_statement"
+            | "else_if_clause"
+            | "for_statement"
+            | "foreach_statement"
+            | "while_statement"
+            | "do_statement"
+            | "case_statement"
+            | "catch_clause"
+            | "conditional_expression"
+    ) || is_boolean_kind(node, "binary_expression", src)
+}
+
+fn ruby_decision(node: Node, src: &[u8]) -> bool {
+    matches!(
+        node.kind(),
+        "if" | "elsif" | "unless" | "while" | "until" | "for" | "when" | "rescue"
+            | "conditional" | "if_modifier" | "unless_modifier" | "while_modifier"
+            | "until_modifier"
+    ) || is_boolean_kind(node, "binary", src)
+}
+
+fn ts_decision(node: Node, src: &[u8]) -> bool {
+    matches!(
+        node.kind(),
+        "if_statement"
+            | "for_statement"
+            | "for_in_statement"
+            | "while_statement"
+            | "do_statement"
+            | "switch_case"
+            | "catch_clause"
+            | "ternary_expression"
+    ) || is_boolean_kind(node, "binary_expression", src)
+}
+
+// Node kinds verified against tree-sitter-rust 0.24.2 by dumping a real
+// parse, not from memory. Three of them are easy to get wrong:
+//
+//  * `if let` / `while let` do NOT have their own node kinds. The grammar
+//    reuses `if_expression` / `while_expression` with a `let_condition`
+//    child, so matching the plain kinds already covers both. Adding an
+//    `if_let_expression` arm would have matched nothing and looked fine.
+//  * `else_clause` is NOT counted. `else` is the fall-through edge, not a
+//    decision; `else if` nests a second `if_expression` inside the clause
+//    and is counted there, so `if/else if/else` scores 2, which is right.
+//  * `try_expression` is the `?` operator. It is a real early-return
+//    branch and is invisible if you only look for keywords - this is the
+//    one the brief flagged and it is worth 1 per `?`.
+//
+// `loop_expression` has no condition but still closes a cycle in the
+// control-flow graph, so it earns its point like any other loop.
+fn rust_decision(node: Node, src: &[u8]) -> bool {
     let k = node.kind();
-    match lang {
-        Lang::Python => matches!(
-            k,
-            "if_statement"
-                | "elif_clause"
-                | "for_statement"
-                | "while_statement"
-                | "except_clause"
-                | "assert_statement"
-                | "conditional_expression"
-                | "boolean_operator"
-                | "for_in_clause"
-                | "if_clause"
-        ) as u32,
-        Lang::Php => {
-            if matches!(
-                k,
-                "if_statement"
-                    | "else_if_clause"
-                    | "for_statement"
-                    | "foreach_statement"
-                    | "while_statement"
-                    | "do_statement"
-                    | "case_statement"
-                    | "catch_clause"
-                    | "conditional_expression"
-            ) {
-                1
-            } else {
-                (k == "binary_expression" && is_boolean_binary(node, src)) as u32
-            }
-        }
-        Lang::Ruby => {
-            if matches!(
-                k,
-                "if" | "elsif" | "unless" | "while" | "until" | "for" | "when" | "rescue"
-                    | "conditional" | "if_modifier" | "unless_modifier" | "while_modifier"
-                    | "until_modifier"
-            ) {
-                1
-            } else {
-                (k == "binary" && is_boolean_binary(node, src)) as u32
-            }
-        }
-        Lang::Ts => {
-            if matches!(
-                k,
-                "if_statement"
-                    | "for_statement"
-                    | "for_in_statement"
-                    | "while_statement"
-                    | "do_statement"
-                    | "switch_case"
-                    | "catch_clause"
-                    | "ternary_expression"
-            ) {
-                1
-            } else {
-                (k == "binary_expression" && is_boolean_binary(node, src)) as u32
-            }
-        }
-        // Node kinds verified against tree-sitter-rust 0.24.2 by dumping a real
-        // parse, not from memory. Three of them are easy to get wrong:
-        //
-        //  * `if let` / `while let` do NOT have their own node kinds. The grammar
-        //    reuses `if_expression` / `while_expression` with a `let_condition`
-        //    child, so matching the plain kinds already covers both. Adding an
-        //    `if_let_expression` arm would have matched nothing and looked fine.
-        //  * `else_clause` is NOT counted. `else` is the fall-through edge, not a
-        //    decision; `else if` nests a second `if_expression` inside the clause
-        //    and is counted there, so `if/else if/else` scores 2, which is right.
-        //  * `try_expression` is the `?` operator. It is a real early-return
-        //    branch and is invisible if you only look for keywords - this is the
-        //    one the brief flagged and it is worth 1 per `?`.
-        //
-        // `loop_expression` has no condition but still closes a cycle in the
-        // control-flow graph, so it earns its point like any other loop.
-        Lang::Rust => {
-            if matches!(
-                k,
-                "if_expression"
-                    | "while_expression"
-                    | "loop_expression"
-                    | "for_expression"
-                    | "try_expression"
-            ) {
-                1
-            } else if k == "match_arm" {
-                // Every arm is a branch EXCEPT the wildcard `_`, which is the
-                // fall-through. This follows the precedent already set for
-                // TypeScript, where tree-sitter names `default:` `switch_default`
-                // (not `switch_case`) and the engine therefore never counts it.
-                // Verified: `match { 1 => .., 2 | 3 => .., _ => .. }` scores 2.
-                (!is_rust_wildcard_arm(node, src)) as u32
-            } else {
-                (k == "binary_expression" && is_boolean_binary(node, src)) as u32
-            }
-        }
-        // Node kinds verified against tree-sitter-c 0.24.2 / tree-sitter-cpp
-        // 0.23.4 by dumping a real parse; both grammars use the same names.
-        //
-        //  * `else if` is an `else_clause` wrapping a second `if_statement`, so
-        //    it is counted once, on the inner `if`. The `else` edge is not.
-        //  * `default:` is ALSO a `case_statement`, told apart only by having
-        //    no `value` field. It is the fall-through, not a decision: the same
-        //    rule as TypeScript's `switch_default` and Rust's `_` arm.
-        //  * `for_range_loop` is C++'s `for (auto& x : xs)`; C has none.
-        //  * `catch (...)` is a `catch_clause` like any other and earns its point.
-        //  * `and` / `or` alternative tokens are caught by `is_boolean_binary`.
-        //  * `#if` / `#ifdef` are NOT counted: compile-time selection, not a
-        //    runtime branch.
-        Lang::C | Lang::Cpp => {
-            if matches!(
-                k,
-                "if_statement"
-                    | "for_statement"
-                    | "for_range_loop"
-                    | "while_statement"
-                    | "do_statement"
-                    | "catch_clause"
-                    | "conditional_expression"
-            ) {
-                1
-            } else if k == "case_statement" {
-                node.child_by_field_name("value").is_some() as u32
-            } else {
-                (k == "binary_expression" && is_boolean_binary(node, src)) as u32
-            }
-        }
+    if k == "match_arm" {
+        // Every arm is a branch EXCEPT the wildcard `_`, which is the
+        // fall-through. This follows the precedent already set for
+        // TypeScript, where tree-sitter names `default:` `switch_default`
+        // (not `switch_case`) and the engine therefore never counts it.
+        // Verified: `match { 1 => .., 2 | 3 => .., _ => .. }` scores 2.
+        return !is_rust_wildcard_arm(node, src);
     }
+    matches!(
+        k,
+        "if_expression"
+            | "while_expression"
+            | "loop_expression"
+            | "for_expression"
+            | "try_expression"
+    ) || is_boolean_kind(node, "binary_expression", src)
+}
+
+// Node kinds verified against tree-sitter-c 0.24.2 / tree-sitter-cpp
+// 0.23.4 by dumping a real parse; both grammars use the same names.
+//
+//  * `else if` is an `else_clause` wrapping a second `if_statement`, so
+//    it is counted once, on the inner `if`. The `else` edge is not.
+//  * `default:` is ALSO a `case_statement`, told apart only by having
+//    no `value` field. It is the fall-through, not a decision: the same
+//    rule as TypeScript's `switch_default` and Rust's `_` arm.
+//  * `for_range_loop` is C++'s `for (auto& x : xs)`; C has none.
+//  * `catch (...)` is a `catch_clause` like any other and earns its point.
+//  * `and` / `or` alternative tokens are caught by `is_boolean_binary`.
+//  * `#if` / `#ifdef` are NOT counted: compile-time selection, not a
+//    runtime branch.
+fn c_family_decision(node: Node, src: &[u8]) -> bool {
+    let k = node.kind();
+    if k == "case_statement" {
+        return node.child_by_field_name("value").is_some();
+    }
+    matches!(
+        k,
+        "if_statement"
+            | "for_statement"
+            | "for_range_loop"
+            | "while_statement"
+            | "do_statement"
+            | "catch_clause"
+            | "conditional_expression"
+    ) || is_boolean_kind(node, "binary_expression", src)
 }
 
 /// Is this `match_arm` the catch-all `_ => ...`?

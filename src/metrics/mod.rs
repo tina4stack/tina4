@@ -1750,16 +1750,9 @@ impl Config {
     fn healthy_real_source_parses_at_full_health_in_every_language() {
         // The calibration behind MIN_PARSE_HEALTH, and the control for the
         // refusal tests below: if this drifts, the floor is wrong, not the guard.
-        for (name, _file, src) in HEALTHY {
-            let lang = match name {
-                "python" => Lang::Python,
-                "php" => Lang::Php,
-                "ruby" => Lang::Ruby,
-                "ts" => Lang::Ts,
-                "c" => Lang::C,
-                "cpp" => Lang::Cpp,
-                _ => Lang::Rust,
-            };
+        for (name, file, src) in HEALTHY {
+            // The language comes from the file name, the same way a scan picks it.
+            let lang = Lang::from_path(std::path::Path::new(file)).expect("HEALTHY names a claimed extension");
             let (fm, _f, _s) = measured(lang, src, "t", false);
             assert_eq!(fm.parse_health, 1.0, "{name}: clean source must parse at 1.0");
             assert!(

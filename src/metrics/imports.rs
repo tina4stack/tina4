@@ -308,7 +308,7 @@ pub(crate) fn resolve_import(
         Lang::Python => py_resolve_candidates(spec, &dir, root_pkg),
         Lang::Ts => ts_resolve_candidates(spec, &dir),
         Lang::Ruby => ruby_resolve_candidates(spec, &dir, root_pkg),
-        Lang::Rust => rust_resolve_candidates(spec, &dir),
+        Lang::Rust => rust_resolve_candidates(spec, from_rel),
         Lang::Php => php_resolve_candidates(spec, &dir, root_pkg),
         Lang::C | Lang::Cpp => c_resolve_candidates(spec, &dir),
     };
@@ -419,50 +419,76 @@ pub(crate) fn ruby_resolve_candidates(spec: &str, dir: &str, root_pkg: Option<&s
 /// (`crate::console::icon_ok` = module `console`, item `icon_ok`), and
 /// nothing in the path says where the split is. So each prefix is offered
 /// longest-first and the file set decides.
-pub(crate) fn rust_resolve_candidates(spec: &str, dir: &str) -> Vec<String> {
+pub(crate) fn rust_resolve_candidates(spec: &str, from_rel: &str) -> Vec<String> {
+    let module = rust_module_dir(from_rel);
     let mut candidates: Vec<String> = Vec::new();
     let mut push = |c: String| candidates.push(normalise_path(&c));
     if let Some(m) = spec.strip_prefix("mod:") {
-        let base = if dir.is_empty() { m.to_string() } else { format!("{dir}/{m}") };
+        // `mod x;` names a child of THIS module: from main.rs or mod.rs that is
+        // a sibling file, from foo.rs it is foo/x.rs.
+        let base = join_rel(&module, m);
         push(format!("{base}.rs"));
         push(format!("{base}/mod.rs"));
-    } else {
-        let segs: Vec<&str> = spec.split("::").filter(|s| !s.is_empty()).collect();
-        let first = match segs.first() {
-            Some(s) => *s,
-            None => return Vec::new(),
-        };
-        let (mut base, rest): (String, &[&str]) = match first {
-            // `crate::` is anchored at the crate root, which IS the scan
-            // root, so the base is empty rather than the current dir.
-            "crate" => (String::new(), &segs[1..]),
-            "self" => (dir.to_string(), &segs[1..]),
-            "super" => {
-                let mut climbed = dir.to_string();
-                let mut i = 0;
-                while segs.get(i) == Some(&"super") {
-                    climbed = parent_dir(&climbed);
-                    i += 1;
-                }
-                (climbed, &segs[i..])
-            }
-            _ => return Vec::new(), // an external crate, excluded by design
-        };
-        if base == "." {
-            base = String::new();
+        return candidates;
+    }
+    let segs: Vec<&str> = spec.split("::").filter(|s| !s.is_empty() && *s != "*").collect();
+    let Some(base) = rust_path_base(&segs, &module) else { return candidates };
+    let rest = &segs[segs.iter().take_while(|s| matches!(**s, "crate" | "self" | "super")).count()..];
+    // Longest prefix first: `console::icon_ok` tries console/icon_ok before
+    // console, so a real nested module always wins over a same-named item in
+    // its parent. With nothing left (`use super::*`) the module itself is meant.
+    for take in (0..=rest.len()).rev() {
+        let full = join_rel(&base, &rest[..take].join("/"));
+        if full.is_empty() {
+            continue;
         }
-        // Longest prefix first: `console::icon_ok` tries console/icon_ok
-        // before console, so a real nested module always wins over a
-        // same-named item in its parent.
-        for take in (1..=rest.len()).rev() {
-            let joined = rest[..take].join("/");
-            let full =
-                if base.is_empty() { joined.clone() } else { format!("{base}/{joined}") };
-            push(format!("{full}.rs"));
-            push(format!("{full}/mod.rs"));
-        }
+        push(format!("{full}.rs"));
+        push(format!("{full}/mod.rs"));
     }
     candidates
+}
+
+/// The directory that stands for a file's module. In Rust `self` is the FILE's
+/// module, not its folder: `metrics/halstead.rs` is `metrics::halstead`, so its
+/// `super` is `metrics`. Only `mod.rs`, `main.rs` and `lib.rs` are their folder.
+fn rust_module_dir(from_rel: &str) -> String {
+    let dir = parent_dir(from_rel);
+    let dir = if dir == "." { String::new() } else { dir };
+    let stem = Path::new(from_rel).file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    if matches!(stem, "mod" | "main" | "lib") {
+        dir
+    } else {
+        join_rel(&dir, stem)
+    }
+}
+
+/// Where a `use` path starts: `crate` at the crate root (the scan root),
+/// `self` at this module, each `super` one module up. A bare first segment
+/// (`std`, `clap`) is an external crate and resolves to nothing by design.
+fn rust_path_base(segs: &[&str], module: &str) -> Option<String> {
+    match segs.first().copied()? {
+        "crate" => Some(String::new()),
+        "self" => Some(module.to_string()),
+        "super" => {
+            let mut climbed = module.to_string();
+            for _ in segs.iter().take_while(|s| **s == "super") {
+                climbed = parent_dir(&climbed);
+                if climbed == "." {
+                    climbed = String::new();
+                }
+            }
+            Some(climbed)
+        }
+        _ => None,
+    }
+}
+
+fn join_rel(base: &str, rest: &str) -> String {
+    match (base.is_empty(), rest.is_empty()) {
+        (true, _) => rest.to_string(),
+        (false, true) => base.to_string(),
+        (false, false) => format!("{base}/{rest}"),
+    }
 }
 
 /// C / C++: a quoted include is searched the way a compiler searches it with no

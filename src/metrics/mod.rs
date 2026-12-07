@@ -2671,6 +2671,30 @@ fn generated_d() {}
     }
 
     #[test]
+    fn rust_self_and_super_resolve_from_the_files_module() {
+        // metrics/halstead.rs is the module metrics::halstead: its super is
+        // metrics, not the folder above metrics.
+        let paths: HashSet<String> = [
+            "main.rs", "console.rs", "metrics/mod.rs", "metrics/lang.rs",
+            "metrics/halstead.rs", "metrics/halstead/ops.rs", "metrics/x.rs",
+        ]
+        .iter()
+        .map(|p| p.to_string())
+        .collect();
+        let resolve = |spec: &str, from: &str| resolve_import(spec, from, Lang::Rust, &paths, None);
+        let from = "metrics/halstead.rs";
+        assert_eq!(resolve("super::lang::Lang", from).as_deref(), Some("metrics/lang.rs"));
+        assert_eq!(resolve("super::*", from).as_deref(), Some("metrics/mod.rs"));
+        assert_eq!(resolve("self::ops::table", from).as_deref(), Some("metrics/halstead/ops.rs"));
+        assert_eq!(resolve("super::super::console::icon", from).as_deref(), Some("console.rs"));
+        assert_eq!(resolve("crate::console::icon", from).as_deref(), Some("console.rs"));
+        assert_eq!(resolve("mod:x", "metrics/mod.rs").as_deref(), Some("metrics/x.rs"));
+        assert_eq!(resolve("mod:metrics", "main.rs").as_deref(), Some("metrics/mod.rs"));
+        assert_eq!(resolve("mod:ops", from).as_deref(), Some("metrics/halstead/ops.rs"));
+        assert_eq!(resolve("std::fs::read", from), None, "the control: an external crate");
+    }
+
+    #[test]
     fn history_resolved_when_offending_file_disappears() {
         let mut prev_files = BTreeMap::new();
         prev_files.insert("gone.py".to_string(), hfile(2, 30));

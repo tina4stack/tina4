@@ -8,7 +8,7 @@
 //
 // Scans SOURCE directly — per file LOC, cyclomatic complexity (McCabe),
 // maintainability index (Radon/Microsoft), efferent coupling, function count —
-// for Python / PHP / Ruby / TypeScript+JS / Rust, with NO Tina4 project and NO
+// for Python / PHP / Ruby / TypeScript+JS / Rust / C / C++, with NO Tina4 project and NO
 // running framework required. Replaces the four per-framework metrics modules
 // and, for the first time, covers the frontend (tina4-js .ts) and arbitrary
 // non-framework code.
@@ -17,6 +17,10 @@
 // not measure its OWN implementation language, so `tina4 metrics` pointed at
 // this repo found zero files and the CLI was the one Tina4 codebase nobody could
 // audit.
+//
+// C and C++ came after Rust, measured first against the Firebird engine source
+// the same way Pascal was (plan/metrics-c-cpp.md): 3.77% of lines damaged against
+// Pascal's 51.5%, and the parse-health guard refuses the files that do not parse.
 //
 // Pascal / Delphi is deliberately ABSENT. The only published grammar crate
 // cannot parse Delphi 10.3+ inline loop variables, which puts 51.5% of the real
@@ -554,6 +558,181 @@ pub fn sub(a: i32, b: i32) -> i32 {
         }
     }
 
+    // ---- C and C++ (plan/metrics-c-cpp.md) ------------------------------------
+
+    fn analyze_cpp(src: &str) -> (FileMetrics, Vec<FunctionInfo>) {
+        let (fm, fns, _specs) = measured(Lang::Cpp, src, "t.cpp", false);
+        (fm, fns)
+    }
+
+    fn cc_of(fns: &[FunctionInfo], name: &str) -> u32 {
+        fns.iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("no function named {name:?} in {fns:?}"))
+            .complexity
+    }
+
+    #[test]
+    fn c_and_cpp_extensions_are_claimed_and_epp_is_not() {
+        assert_eq!(Lang::from_path(Path::new("a.c")), Some(Lang::C));
+        for ext in ["cpp", "cc", "cxx", "hpp", "hh", "hxx", "h"] {
+            assert_eq!(Lang::from_path(Path::new(&format!("a.{ext}"))), Some(Lang::Cpp), "{ext}");
+        }
+        assert_eq!(Lang::from_path(Path::new("IDX.CPP")), Some(Lang::Cpp), "case-insensitive");
+        assert_eq!(Lang::from_path(Path::new("ibase.H")), Some(Lang::Cpp), "case-insensitive");
+        // gpre embedded SQL: C++ with `EXEC SQL` / `FOR ... END_FOR` blocks spliced
+        // in. Measured as C++ it would be rubble, so it is not claimed at all.
+        assert_eq!(Lang::from_path(Path::new("src/jrd/dfw.epp")), None);
+        assert_eq!(Lang::from_path(Path::new("met.EPP")), None);
+    }
+
+    #[test]
+    fn cpp_complexity_counts_every_decision_kind_once() {
+        // 1 + if + && + else-if + || + for + range-for + while + do
+        //   + case 1 + case 2 (default is NOT a decision) + catch + catch(...)
+        //   + the return's ?: = 14. The lambda's ?: belongs to the lambda.
+        let src = "int A::B::f(int x, char c) {\n  if (x > 0 && c == 'a') { return 1; } else if (x < 0 || !c) { return 2; } else { }\n  for (int i = 0; i < x; i++) {}\n  for (auto& v : xs) {}\n  while (x) {}\n  do {} while (x);\n  switch (x) { case 1: break; case 2: break; default: break; }\n  try { g(); } catch (const E& e) {} catch (...) {}\n  auto lam = [&](int y) { return y ? 1 : 0; };\n  return x > 1 ? 1 : 2;\n}\n";
+        let (fm, fns) = analyze_cpp(src);
+        assert_eq!(fm.parse_health, 1.0);
+        assert_eq!(fm.functions, 2, "{fns:?}");
+        assert_eq!(cc_of(&fns, "A::B::f"), 14, "{fns:?}");
+        assert_eq!(cc_of(&fns, "lam"), 2, "the lambda is its own callable and owns its ?:");
+        assert_eq!(fm.complexity, 16);
+    }
+
+    #[test]
+    fn cpp_class_methods_are_named_with_their_class_and_namespaces_are_not_classes() {
+        let src = "namespace Jrd {\nclass Widget {\npublic:\n    Widget(int n) : m_n(n) {}\n    ~Widget() {}\n    int size() const { return m_n > 0 ? m_n : 0; }\n    bool ready();\nprivate:\n    int m_n;\n};\nbool Widget::ready() { return m_n != 0 && m_n < 10; }\nstatic int helper(int x) { return x; }\n}\n";
+        let (fm, fns) = analyze_cpp(src);
+        let names: Vec<&str> = fns.iter().map(|f| f.name.as_str()).collect();
+        // `bool ready();` is a declaration, not a second function.
+        assert_eq!(fm.functions, 5, "{names:?}");
+        assert_eq!(cc_of(&fns, "Widget::Widget"), 1);
+        assert_eq!(cc_of(&fns, "Widget::~Widget"), 1);
+        assert_eq!(cc_of(&fns, "Widget::size"), 2);
+        assert_eq!(cc_of(&fns, "Widget::ready"), 2, "out-of-class name kept as written");
+        assert_eq!(cc_of(&fns, "helper"), 1, "a namespace is not a class: {names:?}");
+        assert!(names.iter().all(|n| !n.contains("Jrd")), "{names:?}");
+    }
+
+    #[test]
+    fn cpp_nested_class_methods_carry_the_full_class_path() {
+        // Found on the real target: idx.cpp's `IndexCreateTask::Item::~Item` was
+        // reported as `IndexCreateTask::~Item`, a destructor of a class that
+        // does not exist. Out-of-class it would be written with the full path,
+        // so in-class it must be named the same.
+        let src = "class Outer {\n  class Inner {\n    ~Inner() {}\n    void f() {}\n  };\n  void g() {}\n};\nvoid Outer::Inner::h() {}\n";
+        let (_fm, fns) = analyze_cpp(src);
+        let names: Vec<&str> = fns.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["Outer::Inner::~Inner", "Outer::Inner::f", "Outer::g", "Outer::Inner::h"]);
+    }
+
+    #[test]
+    fn cpp_function_names_come_from_the_declarator_not_the_return_type() {
+        // Pointer and reference return types wrap the function declarator; the
+        // `type` field is the return type and must never become the name.
+        let src = "char* Text::data() { return p; }\nconst Item& first(const List& l) { return l.head; }\nbool operator==(const A& a, const A& b) { return a.v == b.v; }\n";
+        let (_fm, fns) = analyze_cpp(src);
+        let names: Vec<&str> = fns.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["Text::data", "first", "operator=="]);
+    }
+
+    #[test]
+    fn firebird_macro_idioms_are_measured_not_refused() {
+        // The engine's own idioms: FB_NEW_POOL(pool) T(args) is the one line the
+        // grammar cannot read (it is a macro standing in for `new`); SET_TDBB,
+        // CHECK_DBB, fb_assert and BUGCHECK read as ordinary calls.
+        let src = "namespace Jrd {\nclass IndexCreateTask : public Task\n{\npublic:\n\tIndexCreateTask(thread_db* tdbb, MemoryPool* pool)\n\t\t: Task(), m_pool(pool)\n\t{\n\t\tm_items.add(FB_NEW_POOL(*m_pool) Item(this));\n\t}\n\tbool handler(WorkItem& item);\nprivate:\n\tMemoryPool* m_pool;\n};\n\nbool IndexCreateTask::handler(WorkItem& _item)\n{\n\tSET_TDBB(tdbb);\n\tCHECK_DBB(dbb);\n\tfb_assert(_item.m_ok);\n\tif (!tdbb)\n\t\tBUGCHECK(177);\n\treturn true;\n}\n}\n";
+        let (fm, fns) = analyze_cpp(src);
+        assert!(fm.parse_health < 1.0, "the FB_NEW_POOL line is a real, bounded parse gap");
+        assert!(fm.parse_health >= MIN_PARSE_HEALTH, "one macro line must not refuse the file");
+        assert_eq!(fm.functions, 2, "{fns:?}");
+        assert_eq!(cc_of(&fns, "IndexCreateTask::IndexCreateTask"), 1);
+        assert_eq!(cc_of(&fns, "IndexCreateTask::handler"), 2);
+    }
+
+    #[test]
+    fn a_c_file_is_parsed_with_the_c_grammar() {
+        // Valid C that uses C++ keywords as identifiers: clean under C, broken
+        // under C++. This is why `.c` does not share the `.h` mapping.
+        let src = "static int new_count(int new, struct class *c)\n{\n    if (new > 0 || c == 0)\n        return new;\n    switch (new) {\n    case 1: return 1;\n    default: return 0;\n    }\n}\n";
+        let (fm, fns, _s) = measured(Lang::C, src, "t.c", false);
+        assert_eq!(fm.parse_health, 1.0);
+        assert_eq!(fns.len(), 1);
+        assert_eq!(fns[0].name, "new_count");
+        assert_eq!(fns[0].complexity, 4, "1 + if + || + case 1");
+        let mut parser = Parser::new();
+        parser.set_language(&Lang::Cpp.tree_sitter_language()).unwrap();
+        let tree = parser.parse(src, None).unwrap();
+        assert!(
+            parse_health(tree.root_node(), src.lines().count()) < 1.0,
+            "control: the C++ grammar cannot read this C"
+        );
+    }
+
+    #[test]
+    fn c_family_comment_lines_are_not_code() {
+        let src = "// line comment\n/* block\n * continuation\n */\n#include \"x.h\"\n\nint f() { return 1; } // trailing\n";
+        assert_eq!(count_loc(src, Lang::Cpp), 2, "the #include and the function");
+        assert_eq!(count_loc(src, Lang::C), 2);
+    }
+
+    #[test]
+    fn c_family_literals_and_members_are_halstead_operands() {
+        // Same operators, different literals: if number_literal were not an
+        // operand the two would score the same volume.
+        let a = analyze_cpp("int f() { return 1 + 2; }\n").0.halstead_volume;
+        let b = analyze_cpp("int f() { return 1 + 1; }\n").0.halstead_volume;
+        assert!(a > b, "distinct literals must raise n2: {a} vs {b}");
+        let m = analyze_cpp("int f(S* s) { return s->a + s->b; }\n").0.halstead_volume;
+        let n = analyze_cpp("int f(S* s) { return s->a + s->a; }\n").0.halstead_volume;
+        assert!(m > n, "distinct field names must raise n2: {m} vs {n}");
+    }
+
+    #[test]
+    fn cpp_quoted_includes_are_coupling_and_system_includes_are_not() {
+        let (report, dir) = scan_temp(
+            "cpp_includes",
+            &[
+                (
+                    "jrd/idx.cpp",
+                    "#include \"firebird.h\"\n#include \"idx.h\"\n#include \"../common/util.h\"\n#include \"not_here.h\"\n#include <vector>\nint f() { return 1; }\n",
+                ),
+                ("jrd/idx.h", "int f();\n"),
+                ("common/util.h", "int g();\n"),
+                ("include/firebird.h", "#define FB 1\n"),
+            ],
+        );
+        let idx = report.files.iter().find(|f| f.path == "jrd/idx.cpp").expect("idx.cpp measured");
+        assert_eq!(idx.dep_count, 4, "every quoted include, as written; <vector> is not one");
+        assert_eq!(idx.coupling_efferent, 3, "same dir, relative path and the include/ root resolve");
+        let edges = &report.dependency_graph["jrd/idx.cpp"];
+        assert_eq!(edges, &["common/util.h", "include/firebird.h", "jrd/idx.h"]);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn c_family_test_files_are_recognised_by_name() {
+        assert!(is_c_family_test_name(Path::new("tests/MetaStringTest.cpp")));
+        assert!(is_c_family_test_name(Path::new("idx_test.cc")));
+        assert!(!is_c_family_test_name(Path::new("latest.c")), "lowercase `test` suffix is not a test");
+        assert!(!is_c_family_test_name(Path::new("Test.cpp")), "a bare Test.cpp names nothing");
+        assert!(!is_c_family_test_name(Path::new("WidgetTest.py")), "not a C-family file");
+        assert!(is_default_non_production_source(Path::new("src/x/FooTest.cpp")));
+        assert!(!is_default_non_production_source(Path::new("src/jrd/idx.cpp")));
+    }
+
+    #[test]
+    fn a_bodyless_struct_reference_is_not_a_declared_type() {
+        // `struct foo *p` names a type declared elsewhere; counting it as declared
+        // here would let any test that mentions `foo` mark this file as tested.
+        let names = declared_reference_names("struct foo;\nint use(struct foo *p) { return 0; }\nstruct bar { int x; };\n", Lang::C);
+        assert!(names.contains(&"bar".to_string()), "{names:?}");
+        assert!(names.contains(&"use".to_string()), "{names:?}");
+        assert!(!names.contains(&"foo".to_string()), "{names:?}");
+        assert!(!names.iter().any(|n| n == "int"), "the return type is not a name: {names:?}");
+    }
+
     #[test]
     fn rust_inline_cfg_test_module_counts_as_tested() {
         // Rust puts unit tests inside the file. Every stage of module_has_tests
@@ -707,6 +886,7 @@ pub fn sub(a: i32, b: i32) -> i32 {
             (Lang::Ruby, "def register(items)\n  first = ->(x) { x ? 1 : 0 }\n  second = ->(x) { x ? 2 : 0 }\n  first.call(items[0]) + second.call(items[0])\nend\n"),
             (Lang::Ts, "function register(items: number[]) {\n  const first = (x: number) => x ? 1 : 0;\n  const second = (x: number) => x ? 2 : 0;\n  return first(items[0]) + second(items[0]);\n}\n"),
             (Lang::Rust, "fn register(items: Vec<i32>) -> i32 {\n  let first = |x: i32| if x > 0 { 1 } else { 0 };\n  let second = |x: i32| if x > 0 { 2 } else { 0 };\n  first(items[0]) + second(items[0])\n}\n"),
+            (Lang::Cpp, "int register_items(const int* items) {\n  auto first = [](int x) { return x ? 1 : 0; };\n  auto second = [](int x) { return x ? 2 : 0; };\n  return first(items[0]) + second(items[0]);\n}\n"),
         ];
         for (lang, source) in cases {
             let (_metrics, functions, _imports) = measured(lang, source, "scope", true);
@@ -1535,7 +1715,7 @@ impl Config {
     /// A real, multi-branch function per language. Long enough to have
     /// decisions, functions and MI worth reporting, so "it still reports" means
     /// something.
-    const HEALTHY: [(&str, &str, &str); 5] = [
+    const HEALTHY: [(&str, &str, &str); 7] = [
         (
             "python", "ok.py",
             "def classify(value, limit):\n    if value is None:\n        return 'none'\n    if value > limit:\n        return 'high'\n    elif value < 0:\n        return 'negative'\n    return 'ok'\n\n\ndef total(rows):\n    out = 0\n    for row in rows:\n        if row:\n            out += row\n    return out\n",
@@ -1556,6 +1736,14 @@ impl Config {
             "rust", "ok.rs",
             "pub fn classify(value: Option<i32>, limit: i32) -> &'static str {\n    let Some(v) = value else { return \"none\" };\n    if v > limit {\n        \"high\"\n    } else if v < 0 {\n        \"negative\"\n    } else {\n        \"ok\"\n    }\n}\n\npub fn total(rows: &[i32]) -> i32 {\n    let mut out = 0;\n    for row in rows {\n        if *row != 0 {\n            out += row;\n        }\n    }\n    out\n}\n",
         ),
+        (
+            "c", "ok.c",
+            "#include <stddef.h>\n\nconst char *classify(const int *value, int limit)\n{\n    if (value == NULL)\n        return \"none\";\n    if (*value > limit)\n        return \"high\";\n    else if (*value < 0)\n        return \"negative\";\n    return \"ok\";\n}\n\nint total(const int *rows, size_t n)\n{\n    int out = 0;\n    for (size_t i = 0; i < n; i++)\n        if (rows[i])\n            out += rows[i];\n    return out;\n}\n",
+        ),
+        (
+            "cpp", "ok.cpp",
+            "#include <vector>\n\nnamespace app {\nconst char* classify(const int* value, int limit)\n{\n    if (!value)\n        return \"none\";\n    if (*value > limit)\n        return \"high\";\n    else if (*value < 0)\n        return \"negative\";\n    return \"ok\";\n}\n\nint total(const std::vector<int>& rows)\n{\n    int out = 0;\n    for (const int row : rows)\n        if (row)\n            out += row;\n    return out;\n}\n}\n",
+        ),
     ];
 
     #[test]
@@ -1568,6 +1756,8 @@ impl Config {
                 "php" => Lang::Php,
                 "ruby" => Lang::Ruby,
                 "ts" => Lang::Ts,
+                "c" => Lang::C,
+                "cpp" => Lang::Cpp,
                 _ => Lang::Rust,
             };
             let (fm, _f, _s) = measured(lang, src, "t", false);
@@ -1628,6 +1818,8 @@ impl Config {
             ("ruby", "rb", "def f(\n  ??? ]]] }}}\n  end end end end\n  class class class\n"),
             ("ts", "ts", "function ((( {{{ ]]]\n  ??? >>> <<<\n  class class class\n  ))) }}}\n"),
             ("rust", "rs", "fn f( { ]]] ???\n  >>> <<< |||\n  struct struct struct\n  ))) }}}\n"),
+            ("c", "c", "int f( { ]]] ???\n  >>> <<< |||\n  struct struct struct\n  ))) }}}\n"),
+            ("cpp", "cpp", "class f( { ]]] ???\n  >>> <<< |||\n  template template\n  ))) }}}\n"),
         ];
         for (name, ext, src) in broken {
             let (report, dir) = scan_temp(
@@ -2034,6 +2226,11 @@ impl Config {
                 "rust", Lang::Rust,
                 "fn a(x: i32) -> i32 { x + 1 }\n",
                 "/// doc\nfn a(x: i32) -> i32 { x + 1 }\n",
+            ),
+            (
+                "cpp", Lang::Cpp,
+                "int a(int x) { return x + 1; }\n",
+                "/** doc */\nint a(int x) { return x + 1; } // why\n",
             ),
         ] {
             assert_eq!(

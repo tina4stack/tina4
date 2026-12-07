@@ -138,6 +138,41 @@ fn declares_type(node: Node, lang: Lang) -> bool {
         && !(lang.is_c_family() && node.child_by_field_name("body").is_none())
 }
 
+/// The name a test could reference this node by, if it declares one.
+fn reference_name(node: Node, lang: Lang, src: &[u8]) -> Option<String> {
+    if lang.is_c_family() && node.kind() == "type_definition" {
+        // `typedef struct { .. } Point;` is how C names a type: the name is the
+        // declarator, and the struct inside has no name of its own.
+        return node
+            .child_by_field_name("declarator")
+            .filter(|d| d.kind() == "type_identifier")
+            .and_then(|d| d.utf8_text(src).ok())
+            .map(str::to_string);
+    }
+    if !(declares_type(node, lang) || is_top_level_callable(node, lang)) {
+        return None;
+    }
+    let name = node_name(node, src)?;
+    if lang.is_c_family() && is_c_private_function(node, &name, src) {
+        return None;
+    }
+    Some(name)
+}
+
+/// `main` and file-local `static` functions are not something a test calls by
+/// name. `main` in particular appears in every C test program, so counting it
+/// marked any main.c as tested.
+fn is_c_private_function(node: Node, name: &str, src: &[u8]) -> bool {
+    if node.kind() != "function_definition" {
+        return false;
+    }
+    let mut cursor = node.walk();
+    let is_static = node.children(&mut cursor).any(|c| {
+        c.kind() == "storage_class_specifier" && c.utf8_text(src).is_ok_and(|t| t == "static")
+    });
+    is_static || name == "main"
+}
+
 /// Publicly referenceable names declared by this source file.
 ///
 /// A test may import through a package barrel and never mention the file stem.
@@ -154,10 +189,8 @@ pub(crate) fn declared_reference_names(source: &str, lang: Lang) -> Vec<String> 
     let mut names = Vec::new();
     let mut stack = vec![tree.root_node()];
     while let Some(node) = stack.pop() {
-        if declares_type(node, lang) || is_top_level_callable(node, lang) {
-            if let Some(name) = node_name(node, bytes) {
-                names.push(name);
-            }
+        if let Some(name) = reference_name(node, lang, bytes) {
+            names.push(name);
         }
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {

@@ -2792,6 +2792,18 @@ function f() {
     }
 
     #[test]
+    fn c_main_and_static_functions_are_not_reference_names_but_typedefs_are() {
+        let src = "typedef struct { int x; } Point;
+static int helper(void) { return 1; }
+int area(Point p) { return p.x; }
+int main(void) { return helper(); }
+";
+        let mut names = declared_reference_names(src, Lang::C);
+        names.sort();
+        assert_eq!(names, vec!["Point".to_string(), "area".to_string()]);
+    }
+
+    #[test]
     fn history_resolved_when_offending_file_disappears() {
         let mut prev_files = BTreeMap::new();
         prev_files.insert("gone.py".to_string(), hfile(2, 30));

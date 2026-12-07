@@ -269,8 +269,29 @@ pub(crate) fn rust_is_operand_leaf(kind: &str) -> bool {
     )
 }
 
+/// C / C++ leaf kinds the shared list misses, gated on the language for the same
+/// reason as Rust's: `primitive_type` is also a PHP kind, and folding it into the
+/// shared list would move every PHP file's volume. `character` is the body of a
+/// char literal; `nullptr` arrives as a childless `null`, already shared.
+pub(crate) fn c_is_operand_leaf(kind: &str) -> bool {
+    matches!(
+        kind,
+        "number_literal"
+            | "character"
+            | "primitive_type"
+            | "field_identifier"
+            | "namespace_identifier"
+            | "statement_identifier"
+            | "this"
+            | "raw_string_content"
+    )
+}
+
 pub(crate) fn generic_is_operand_leaf(kind: &str, lang: Lang) -> bool {
     if lang == Lang::Rust && rust_is_operand_leaf(kind) {
+        return true;
+    }
+    if lang.is_c_family() && c_is_operand_leaf(kind) {
         return true;
     }
     matches!(

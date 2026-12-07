@@ -182,7 +182,10 @@ pub(crate) fn per_file_history(report: &Report) -> BTreeMap<String, HistoryFile>
             }
         }
     }
-    for o in &report.offenders {
+    // Only warn and error offenders count. The info-level "no test references
+    // this file" note is advice, not a defect: counting it made every new file
+    // without a test fail `--fail-on-regression` as a "NEW file with 1 offender".
+    for o in report.offenders.iter().filter(|o| o.severity != "info") {
         map.entry(o.file.clone()).or_default().offenders += 1;
     }
     for clone in &report.clones {

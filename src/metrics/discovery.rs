@@ -54,9 +54,22 @@ pub(crate) fn is_default_non_production_source(path: &Path) -> bool {
         || name.ends_with("_test.rb")
         || name.ends_with("_spec.rb")
         || name.ends_with("test.php")
+        || is_c_family_test_name(path)
         || [".test.ts", ".test.tsx", ".test.js", ".test.jsx", ".spec.ts", ".spec.tsx", ".spec.js", ".spec.jsx"]
             .iter()
             .any(|suffix| name.ends_with(suffix))
+}
+
+/// C / C++ test files by name: `foo_test.cpp` (GoogleTest's convention) and
+/// PascalCase `FooTest.cpp` (Firebird's `src/common/classes/tests/*Test.cpp`).
+/// The PascalCase form is matched CASE-SENSITIVELY on purpose, so `latest.c` and
+/// `contest.cpp` stay production source.
+pub(crate) fn is_c_family_test_name(path: &Path) -> bool {
+    if !Lang::from_path(path).is_some_and(Lang::is_c_family) {
+        return false;
+    }
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    stem.to_ascii_lowercase().ends_with("_test") || (stem.len() > 4 && stem.ends_with("Test"))
 }
 
 /// Small owned glob matcher for CLI exclusions. `*` stays inside one path

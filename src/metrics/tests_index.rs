@@ -42,6 +42,7 @@ impl TestIndex {
                     for specifier in extract_import_specs(tree.root_node(), lang, content.as_bytes()) {
                         let without_extension = [
                             ".tsx", ".ts", ".jsx", ".js", ".mjs", ".cjs", ".py", ".php", ".rb", ".rs",
+                            ".hpp", ".hxx", ".hh", ".h", ".cpp", ".cxx", ".cc", ".c",
                         ]
                         .iter()
                         .find_map(|extension| specifier.strip_suffix(extension))
@@ -92,6 +93,33 @@ pub(crate) fn build_test_index(root: &str) -> TestIndex {
     index
 }
 
+/// A function or method that is not inside another function or a class: the
+/// names a test would call directly. A Ruby `module` is a namespace, not a class.
+fn is_top_level_callable(node: Node, lang: Lang) -> bool {
+    if !node.is_named() || !is_function_node(node.kind(), lang) {
+        return false;
+    }
+    let mut parent = node.parent();
+    while let Some(ancestor) = parent {
+        let inside_function = ancestor.is_named() && is_function_node(ancestor.kind(), lang);
+        let inside_class = is_class_node(ancestor.kind(), lang)
+            && !(lang == Lang::Ruby && ancestor.kind() == "module");
+        if inside_function || inside_class {
+            return false;
+        }
+        parent = ancestor.parent();
+    }
+    true
+}
+
+/// A type this file declares. `struct foo *p;` is a struct_specifier with no
+/// body: a REFERENCE to a type declared elsewhere, so it must not read as this
+/// file declaring it.
+fn declares_type(node: Node, lang: Lang) -> bool {
+    is_type_decl_node(node.kind(), lang)
+        && !(lang.is_c_family() && node.child_by_field_name("body").is_none())
+}
+
 /// Publicly referenceable names declared by this source file.
 ///
 /// A test may import through a package barrel and never mention the file stem.
@@ -108,24 +136,7 @@ pub(crate) fn declared_reference_names(source: &str, lang: Lang) -> Vec<String> 
     let mut names = Vec::new();
     let mut stack = vec![tree.root_node()];
     while let Some(node) = stack.pop() {
-        let top_level_callable = node.is_named()
-            && is_function_node(node.kind(), lang)
-            && {
-                let mut parent = node.parent();
-                let mut nested = false;
-                while let Some(ancestor) = parent {
-                    if (ancestor.is_named() && is_function_node(ancestor.kind(), lang))
-                        || (is_class_node(ancestor.kind(), lang)
-                            && !(lang == Lang::Ruby && ancestor.kind() == "module"))
-                    {
-                        nested = true;
-                        break;
-                    }
-                    parent = ancestor.parent();
-                }
-                !nested
-            };
-        if is_type_decl_node(node.kind(), lang) || top_level_callable {
+        if declares_type(node, lang) || is_top_level_callable(node, lang) {
             if let Some(name) = node_name(node, bytes) {
                 names.push(name);
             }

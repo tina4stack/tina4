@@ -228,6 +228,9 @@ mod tests {
         let n = COUNTER.fetch_add(1, Ordering::SeqCst);
         let dir = std::env::temp_dir()
             .join(format!("tina4_detect_{}_{}", std::process::id(), n));
+        // Windows recycles process ids, so an earlier run's folder of the same
+        // name can still be here, files and all: an "empty" fixture was not.
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         for (name, body) in files {
             std::fs::write(dir.join(name), body).unwrap();

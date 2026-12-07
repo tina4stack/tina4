@@ -137,14 +137,17 @@ fn termux_real_exe(
 
 #[cfg(test)]
 mod current_exe_tests {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
+    // Termux is Android, so Unix: on Windows `/data/...` has no drive letter,
+    // is not absolute, and the helper rightly refuses it.
+    #[cfg(unix)]
     #[test]
     fn termux_linker_exec_resolves_to_the_real_binary() {
         let real = "/data/data/com.termux/files/usr/bin/tina4";
         assert_eq!(
             super::termux_real_exe(Path::new("/apex/com.android.runtime/bin/linker64"), Some(real.into())),
-            Some(PathBuf::from(real))
+            Some(std::path::PathBuf::from(real))
         );
     }
 

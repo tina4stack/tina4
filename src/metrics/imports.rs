@@ -363,6 +363,19 @@ pub(crate) fn resolve_import_targets(
     resolve_import(spec, from_rel, lang, paths, root_pkg).into_iter().collect()
 }
 
+/// Efferent coupling of `from_rel`: how many internal things it depends on.
+/// A file for every language but Go, whose unit is the package: the
+/// dependency graph keeps one edge per file of an imported package (so each
+/// file's afferent count is honest), but splitting a package into more files
+/// must not make its importers look more coupled. Consul's Go files averaged
+/// 53 outgoing edges for that reason alone.
+pub(crate) fn efferent_units(from_rel: &str, targets: &[String]) -> usize {
+    if !from_rel.ends_with(".go") {
+        return targets.len();
+    }
+    targets.iter().map(|t| parent_dir(t)).collect::<HashSet<String>>().len()
+}
+
 /// The scan-root directory a Go import path names, or None when it is outside
 /// this module. `module_root` is the import path of the scan root itself: the
 /// go.mod `module` line, plus the scan root's offset under go.mod's directory

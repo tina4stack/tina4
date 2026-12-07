@@ -130,9 +130,8 @@ pub(crate) fn analyze_targets(files: &[PathBuf], scan_root: &str) -> Report {
         .file_name()
         .and_then(|s| s.to_str())
         .map(|s| s.to_string());
-    // Go resolves against the module path in go.mod instead of a basename.
-    let go_root = go_scan_import_root(scan_root);
-    let import_root = |lang: Lang| if lang == Lang::Go { go_root.as_deref() } else { root_pkg.as_deref() };
+    // Go resolves against the module paths in go.mod files instead of a basename.
+    let go_mods = go_modules(scan_root, &paths);
 
     let mut dependency_graph: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut afferent: HashMap<String, usize> = HashMap::new();
@@ -140,7 +139,7 @@ pub(crate) fn analyze_targets(files: &[PathBuf], scan_root: &str) -> Report {
     for (from_rel, lang, specs) in &pending {
         let mut targets: Vec<String> = Vec::new();
         for spec in specs {
-            for target in resolve_import_targets(spec, from_rel, *lang, &paths, import_root(*lang)) {
+            for target in resolve_import_targets(spec, from_rel, *lang, &paths, root_pkg.as_deref(), &go_mods) {
                 if !targets.contains(&target) {
                     targets.push(target);
                 }

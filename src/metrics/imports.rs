@@ -347,15 +347,18 @@ pub(crate) fn resolve_import(
 /// can break the importer, and each of them is depended on by it. Picking one
 /// "representative" file instead would pile the whole package's afferent
 /// coupling onto an arbitrary file and leave its siblings reading as unused.
+/// Go resolves against `go_mods` (see `go_modules`); every other language
+/// against `root_pkg`.
 pub(crate) fn resolve_import_targets(
     spec: &str,
     from_rel: &str,
     lang: Lang,
     paths: &HashSet<String>,
     root_pkg: Option<&str>,
+    go_mods: &[GoModule],
 ) -> Vec<String> {
     if lang == Lang::Go {
-        return go_package_files(spec, from_rel, paths, root_pkg);
+        return go_resolve_targets(spec, from_rel, paths, go_mods);
     }
     resolve_import(spec, from_rel, lang, paths, root_pkg).into_iter().collect()
 }
@@ -368,23 +371,96 @@ pub(crate) fn resolve_import_targets(
 /// dependency. The standard library (`fmt`, `net/http`) never starts with the
 /// module path, so it is external without a list of its packages.
 pub(crate) fn go_package_dir(spec: &str, module_root: &str) -> Option<String> {
+    // The standard library's own module (`module std`) has no prefix: inside
+    // GOROOT/src, `net/http` IS the directory net/http.
+    if module_root.is_empty() {
+        return Some(spec.to_string());
+    }
     if spec == module_root {
         return Some(String::new());
     }
     spec.strip_prefix(module_root)?.strip_prefix('/').map(str::to_string)
 }
 
+/// One Go module the scan can resolve into: the import path that maps onto
+/// `dir`, a directory relative to the scan root ("" for the scan root itself).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct GoModule {
+    pub(crate) prefix: String,
+    pub(crate) dir: String,
+}
+
+/// Every Go module the scan covers, longest import path first. The module
+/// around the scan root (see `go_scan_import_root`), plus each go.mod inside
+/// the scanned tree: a `go.work` workspace or a repository of several modules
+/// (etcd keeps 14) imports across them by module path, and with only the
+/// outer go.mod read almost none of those imports resolve. Longest prefix
+/// first is Go's own rule: `example.com/app/server` belongs to the nested
+/// module of that name, not to a `server` package of `example.com/app`.
+pub(crate) fn go_modules(scan_root: &str, paths: &HashSet<String>) -> Vec<GoModule> {
+    let mut modules: Vec<GoModule> = Vec::new();
+    if let Some(prefix) = go_scan_import_root(scan_root) {
+        modules.push(GoModule { prefix, dir: String::new() });
+    }
+    let root = Path::new(scan_root);
+    if root.is_dir() {
+        // Directories holding Go files and their ancestors up to the scan root:
+        // a go.mod can only matter where it has Go source below it.
+        let mut dirs: HashSet<String> = HashSet::new();
+        for p in paths.iter().filter(|p| p.ends_with(".go")) {
+            let mut d = parent_dir(p);
+            while !d.is_empty() && dirs.insert(d.clone()) {
+                d = parent_dir(&d);
+            }
+        }
+        let mut dirs: Vec<String> = dirs.into_iter().collect();
+        dirs.sort();
+        for d in dirs {
+            let Ok(text) = fs::read_to_string(root.join(&d).join("go.mod")) else { continue };
+            if let Some(module) = go_mod_module_path(&text) {
+                let prefix = if module == "std" { String::new() } else { module };
+                modules.push(GoModule { prefix, dir: d });
+            }
+        }
+    }
+    modules.sort_by(|a, b| b.prefix.len().cmp(&a.prefix.len()));
+    modules
+}
+
 /// Non-test `.go` files of the package `spec` names, sorted. The importing
-/// file itself is never its own target.
-pub(crate) fn go_package_files(
+/// file's own module answers first, the way the go command builds a module's
+/// own packages from itself; then the remaining modules, longest import path
+/// first. A module only answers when the package has files in it: consul keeps
+/// a test-fixture module that declares `github.com/hashicorp/consul/agent/structs`,
+/// and the root module's 50,000 imports of the real package must not land on
+/// that stub. The importing file itself is never its own target.
+pub(crate) fn go_resolve_targets(
     spec: &str,
     from_rel: &str,
     paths: &HashSet<String>,
-    module_root: Option<&str>,
+    modules: &[GoModule],
 ) -> Vec<String> {
-    let Some(dir) = module_root.and_then(|root| go_package_dir(spec, root)) else {
-        return Vec::new();
-    };
+    let own = modules
+        .iter()
+        .filter(|m| m.dir.is_empty() || from_rel.starts_with(&format!("{}/", m.dir)))
+        .max_by_key(|m| m.dir.len());
+    own.into_iter()
+        .chain(modules.iter())
+        .find_map(|m| {
+            let sub = go_package_dir(spec, &m.prefix)?;
+            let dir = match (m.dir.is_empty(), sub.is_empty()) {
+                (true, _) => sub,
+                (false, true) => m.dir.clone(),
+                (false, false) => format!("{}/{sub}", m.dir),
+            };
+            let files = go_dir_files(&dir, from_rel, paths);
+            (!files.is_empty()).then_some(files)
+        })
+        .unwrap_or_default()
+}
+
+/// Non-test `.go` files directly in `dir`, sorted, without `from_rel`.
+fn go_dir_files(dir: &str, from_rel: &str, paths: &HashSet<String>) -> Vec<String> {
     let mut files: Vec<String> = paths
         .iter()
         .filter(|p| p.ends_with(".go") && !p.ends_with("_test.go") && p.as_str() != from_rel)
@@ -395,10 +471,23 @@ pub(crate) fn go_package_files(
     files
 }
 
+/// `go_resolve_targets` against the single module around the scan root.
+pub(crate) fn go_package_files(
+    spec: &str,
+    from_rel: &str,
+    paths: &HashSet<String>,
+    module_root: Option<&str>,
+) -> Vec<String> {
+    let modules: Vec<GoModule> =
+        module_root.map(|prefix| GoModule { prefix: prefix.to_string(), dir: String::new() }).into_iter().collect();
+    go_resolve_targets(spec, from_rel, paths, &modules)
+}
+
 /// The import path of the scan root: the `module` line of the nearest go.mod
 /// at or above it, joined with the scan root's path below that go.mod. Scanning
 /// `internal/` of `module example.com/app` gives `example.com/app/internal`, so
-/// `example.com/app/internal/db` resolves to the scanned directory `db`.
+/// `example.com/app/internal/db` resolves to the scanned directory `db`. Under
+/// `module std` the path below go.mod is the import path on its own.
 pub(crate) fn go_scan_import_root(scan_root: &str) -> Option<String> {
     let root = Path::new(scan_root);
     let dir = if root.is_file() { root.parent()?.to_path_buf() } else { root.to_path_buf() };
@@ -407,7 +496,11 @@ pub(crate) fn go_scan_import_root(scan_root: &str) -> Option<String> {
     let module = go_mod_module_path(&fs::read_to_string(module_dir.join("go.mod")).unwrap_or_default())?;
     // `module_dir` is an ancestor of `dir`, so the prefix always strips.
     let below = dir.strip_prefix(module_dir).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
-    Some(if below.is_empty() { module } else { format!("{module}/{below}") })
+    Some(match (module == "std", below.is_empty()) {
+        (true, _) => below,
+        (false, true) => module,
+        (false, false) => format!("{module}/{below}"),
+    })
 }
 
 /// The module path from go.mod's `module` directive. Quoting and a trailing

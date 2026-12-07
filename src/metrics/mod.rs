@@ -928,6 +928,65 @@ pub fn sub(a: i32, b: i32) -> i32 {
     }
 
     #[test]
+    fn go_imports_resolve_across_every_module_of_a_workspace() {
+        // No go.mod at the root, only a go.work: three modules import each
+        // other by module path, the way etcd's 14 do.
+        let (report, dir) = scan_temp(
+            "go_work",
+            &[
+                ("go.work", "go 1.22\n\nuse (\n\t./app\n\t./srv\n\t./api\n)\n"),
+                ("app/go.mod", "module example.com/app\n"),
+                (
+                    "app/main.go",
+                    "package main\n\nimport (\n\t\"example.com/app/server/v3/store\"\n\t\"example.com/api/types\"\n\t\"example.com/app/util\"\n)\n\nfunc main() { store.S(); types.T(); util.U() }\n",
+                ),
+                ("app/util/u.go", "package util\n\nfunc U() {}\n"),
+                // The module path is not the directory name: only the nested
+                // go.mod says where `example.com/app/server/v3` lives, and as
+                // the longer prefix it wins over `example.com/app`.
+                ("srv/go.mod", "module example.com/app/server/v3\n"),
+                ("srv/store/s.go", "package store\n\nfunc S() {}\n"),
+                ("api/go.mod", "module example.com/api\n"),
+                ("api/types/t.go", "package types\n\nfunc T() {}\n"),
+                // A test-fixture module declaring the same path as a real
+                // package, as consul's proto-gen-rpc-glue e2e does: app's own
+                // util must still win for app's own imports.
+                ("tools/e2e/util/go.mod", "module example.com/app/util\n"),
+                ("tools/e2e/util/stub.go", "package util\n\nfunc U() {}\n"),
+            ],
+        );
+        assert_eq!(
+            report.dependency_graph["app/main.go"],
+            ["api/types/t.go", "app/util/u.go", "srv/store/s.go"],
+            "an import into each module resolves, and a module's own package beats a stub of the same path"
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn go_standard_library_imports_resolve_inside_goroot_src() {
+        // GOROOT/src is `module std`: `net/url` is the directory net/url. Its
+        // `cmd` tree is a module of its own.
+        let (report, dir) = scan_temp(
+            "go_std",
+            &[
+                ("go.mod", "module std\n"),
+                ("net/http/h.go", "package http\n\nimport (\n\t\"fmt\"\n\t\"net/url\"\n)\n\nvar _ = fmt.X + url.Y\n"),
+                ("net/url/u.go", "package url\n\nvar Y = 1\n"),
+                ("fmt/print.go", "package fmt\n\nvar X = 1\n"),
+                ("cmd/go.mod", "module cmd\n"),
+                ("cmd/go/main.go", "package main\n\nimport \"cmd/internal/obj\"\n\nfunc main() { obj.O() }\n"),
+                ("cmd/internal/obj/o.go", "package obj\n\nfunc O() {}\n"),
+            ],
+        );
+        assert_eq!(report.dependency_graph["net/http/h.go"], ["fmt/print.go", "net/url/u.go"]);
+        assert_eq!(report.dependency_graph["cmd/go/main.go"], ["cmd/internal/obj/o.go"]);
+        let url = report.files.iter().find(|f| f.path == "net/url/u.go").unwrap();
+        assert_eq!(url.coupling_afferent, 1);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn go_imports_without_a_go_mod_stay_external() {
         // No module path, no way to tell this tree's packages from a dependency.
         let (report, dir) = scan_temp(

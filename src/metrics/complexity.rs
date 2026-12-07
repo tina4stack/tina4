@@ -155,7 +155,7 @@ pub(crate) fn is_decision(node: Node, lang: Lang, src: &[u8]) -> u32 {
     // One function per language keeps each grammar's node kinds together and
     // keeps this dispatcher from growing a branch per kind as languages arrive.
     let decided = match lang {
-        Lang::Python => python_decision(node.kind()),
+        Lang::Python => python_decision(node, src),
         Lang::Php => php_decision(node, src),
         Lang::Ruby => ruby_decision(node, src),
         Lang::Ts => ts_decision(node, src),
@@ -170,7 +170,13 @@ fn is_boolean_kind(node: Node, binary_kind: &str, src: &[u8]) -> bool {
     node.kind() == binary_kind && is_boolean_binary(node, src)
 }
 
-fn python_decision(k: &str) -> bool {
+fn python_decision(node: Node, src: &[u8]) -> bool {
+    let k = node.kind();
+    if k == "case_clause" {
+        // A `match` case is a branch, except the `case _:` catch-all, which is
+        // the fall-through - the same rule as Rust's `_` arm.
+        return !is_python_wildcard_case(node, src);
+    }
     matches!(
         k,
         "if_statement"
@@ -198,7 +204,17 @@ fn php_decision(node: Node, src: &[u8]) -> bool {
             | "case_statement"
             | "catch_clause"
             | "conditional_expression"
+            // A PHP 8 `match` arm; `default =>` is a match_default_expression
+            // and, as the fall-through, is not counted.
+            | "match_conditional_expression"
     ) || is_boolean_kind(node, "binary_expression", src)
+}
+
+/// `case _:` - Python's catch-all, compared on text like Rust's `_` arm.
+fn is_python_wildcard_case(node: Node, src: &[u8]) -> bool {
+    let text = node.utf8_text(src).unwrap_or("");
+    let head = text.split(':').next().unwrap_or("");
+    head.trim_start().strip_prefix("case").is_some_and(|rest| rest.trim() == "_")
 }
 
 fn ruby_decision(node: Node, src: &[u8]) -> bool {
@@ -336,7 +352,7 @@ pub(crate) fn count_own_decisions(node: Node, lang: Lang, src: &[u8]) -> u32 {
     if c.goto_first_child() {
         loop {
             let child = c.node();
-            if !is_scope_boundary(child, lang) {
+            if !is_scope_boundary(child, lang) && !is_alternative_preproc_arm(child, lang) {
                 total += count_own_decisions(child, lang, src);
             }
             if !c.goto_next_sibling() {
@@ -345,6 +361,15 @@ pub(crate) fn count_own_decisions(node: Node, lang: Lang, src: &[u8]) -> u32 {
         }
     }
     total
+}
+
+/// The `#else` / `#elif` arms of a C or C++ conditional. Any one build compiles
+/// a single arm, so counting every arm charged a function for branches that
+/// never exist together: Firebird-style `#ifdef WIN_NT ... #else ... #endif`
+/// doubled the decisions inside. Only the first arm is measured.
+fn is_alternative_preproc_arm(node: Node, lang: Lang) -> bool {
+    lang.is_c_family()
+        && matches!(node.kind(), "preproc_else" | "preproc_elif" | "preproc_elifdef")
 }
 
 // ── Functions ─────────────────────────────────────────────────────────────────

@@ -2695,6 +2695,55 @@ fn generated_d() {}
     }
 
     #[test]
+    fn only_one_arm_of_a_preprocessor_conditional_counts() {
+        let src = "int f(int a) {
+#ifdef X
+    if (a) return 1;
+#else
+    if (a) return 2;
+#endif
+    return 0;
+}
+";
+        let (_m, fns, _i) = measured(Lang::C, src, "pp", true);
+        assert_eq!(cc_of(&fns, "f"), 2);
+        let plain = "int g(int a) {
+    if (a) return 1;
+    if (a) return 2;
+    return 0;
+}
+";
+        let (_m, fns, _i) = measured(Lang::C, plain, "pp", true);
+        assert_eq!(cc_of(&fns, "g"), 3, "the control: two real ifs are two decisions");
+    }
+
+    #[test]
+    fn match_arms_are_decisions_in_python_and_php_but_not_the_catch_all() {
+        let py = "def f(x):
+    match x:
+        case 1:
+            return 'a'
+        case 2:
+            return 'b'
+        case _:
+            return 'c'
+";
+        let (_m, fns, _i) = measured(Lang::Python, py, "m", true);
+        assert_eq!(cc_of(&fns, "f"), 3);
+        let php = "<?php
+function f($x) {
+    return match($x) {
+        1 => 'a',
+        2 => 'b',
+        default => 'c',
+    };
+}
+";
+        let (_m, fns, _i) = measured(Lang::Php, php, "m", true);
+        assert_eq!(cc_of(&fns, "f"), 3);
+    }
+
+    #[test]
     fn history_resolved_when_offending_file_disappears() {
         let mut prev_files = BTreeMap::new();
         prev_files.insert("gone.py".to_string(), hfile(2, 30));

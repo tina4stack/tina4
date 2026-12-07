@@ -157,8 +157,13 @@ fn regression_reasons(delta: &RunDelta) -> Vec<String> {
                 f.path, f.offenders_after, f.worst_cc_after
             ));
         } else {
+            let worse = match (&f.metrics_before, &f.metrics_after) {
+                (Some(b), Some(a)) => worsened_marks(b, a),
+                _ => Vec::new(),
+            };
+            let named = if worse.is_empty() { String::new() } else { format!(" - new or worse: {}", worse.join(", ")) };
             reasons.push(format!(
-                "{}  offenders {}->{}, worst CC {}->{}",
+                "{}  offenders {}->{}, worst CC {}->{}{named}",
                 f.path, f.offenders_before, f.offenders_after, f.worst_cc_before, f.worst_cc_after
             ));
         }
@@ -3102,6 +3107,49 @@ template <typename T> void Foo<T>::g() {}
             names,
             vec!["A::operator bool", "A::operator int", "A::operator<", "Foo::f", "Foo::g", "getfn"]
         );
+    }
+
+    /// A C function with `decisions` ifs, so complexity = decisions + 1.
+    fn c_fn(name: &str, decisions: usize) -> String {
+        let body: String = (0..decisions).map(|i| format!("    if (x == {i}) return {i};
+")).collect();
+        format!("int {name}(int x) {{
+{body}    return -1;
+}}
+")
+    }
+
+    /// Scan one C file twice, before and after, and return the gate's reasons.
+    fn gate_between(tag: &str, before: &str, after: &str) -> Vec<String> {
+        let (r1, d1) = scan_temp(&format!("{tag}_1"), &[("hot.c", before)]);
+        let (r2, d2) = scan_temp(&format!("{tag}_2"), &[("hot.c", after)]);
+        let prev = record(per_file_history(&r1), snap(0, 0, 50.0, 2.0));
+        let d = compute_delta(&prev, &snap(0, 0, 50.0, 2.0), &per_file_history(&r2));
+        let _ = fs::remove_dir_all(&d1);
+        let _ = fs::remove_dir_all(&d2);
+        regression_reasons(&d)
+    }
+
+    #[test]
+    fn the_gate_sees_a_warn_function_getting_worse_behind_a_worse_one() {
+        // f stays at 30, so the file's worst CC is level and its offender count
+        // is level; g going from 18 to 19 is still a regression.
+        let before = format!("{}{}", c_fn("f", 29), c_fn("g", 17));
+        let after = format!("{}{}", c_fn("f", 29), c_fn("g", 18));
+        let reasons = gate_between("worse_g", &before, &after);
+        assert_eq!(reasons.len(), 1, "{reasons:?}");
+        assert!(!reasons[0].contains("low_maintainability"), "the count must be level: {reasons:?}");
+        assert!(reasons[0].contains("complexity:g"), "{reasons:?}");
+        assert!(gate_between("same", &before, &before).is_empty(), "the control: no change, no regression");
+    }
+
+    #[test]
+    fn the_gate_sees_a_new_offender_behind_a_fixed_one() {
+        // g fixed, h added: the count stays at 2, which used to pass.
+        let before = format!("{}{}{}", c_fn("f", 29), c_fn("g", 11), c_fn("h", 1));
+        let after = format!("{}{}{}", c_fn("f", 29), c_fn("g", 1), c_fn("h", 11));
+        let reasons = gate_between("swap", &before, &after);
+        assert!(reasons.iter().any(|r| r.contains("complexity:h")), "{reasons:?}");
     }
 
     #[test]

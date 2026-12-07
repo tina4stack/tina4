@@ -55,6 +55,19 @@ pub(crate) struct HistoryFile {
     pub(crate) parse_health: f64,
     pub(crate) duplicate_groups: usize,
     pub(crate) duplicate_lines: usize,
+    /// One mark per warn/error offender, so the gate can tell WHICH offenders
+    /// changed rather than only how many. Empty in a baseline written before
+    /// marks existed; the gate then falls back to comparing counts.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) offender_marks: BTreeMap<String, OffenderMark>,
+}
+
+/// What the gate compares for one offender: its severity, and for a complexity
+/// offender the function's complexity.
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+pub(crate) struct OffenderMark {
+    pub(crate) severity: String,
+    pub(crate) score: u32,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -172,6 +185,7 @@ pub(crate) fn per_file_history(report: &Report) -> BTreeMap<String, HistoryFile>
                 parse_health: f.parse_health,
                 duplicate_groups: 0,
                 duplicate_lines: 0,
+                offender_marks: BTreeMap::new(),
             },
         );
     }
@@ -185,8 +199,20 @@ pub(crate) fn per_file_history(report: &Report) -> BTreeMap<String, HistoryFile>
     // Only warn and error offenders count. The info-level "no test references
     // this file" note is advice, not a defect: counting it made every new file
     // without a test fail `--fail-on-regression` as a "NEW file with 1 offender".
-    for o in report.offenders.iter().filter(|o| o.severity != "info") {
-        map.entry(o.file.clone()).or_default().offenders += 1;
+    let mut counted: Vec<&Offender> = report.offenders.iter().filter(|o| o.severity != "info").collect();
+    counted.sort_by_key(|o| (o.file.clone(), o.line));
+    for o in counted {
+        let entry = map.entry(o.file.clone()).or_default();
+        entry.offenders += 1;
+        let mut key = offender_key(o);
+        // Two offenders with one key (C++ overloads share a name) stay apart.
+        let mut n = 2;
+        while entry.offender_marks.contains_key(&key) {
+            key = format!("{}#{n}", offender_key(o));
+            n += 1;
+        }
+        let mark = OffenderMark { severity: o.severity.clone(), score: o.score as u32 };
+        entry.offender_marks.insert(key, mark);
     }
     for clone in &report.clones {
         for occurrence in &clone.occurrences {
@@ -201,6 +227,44 @@ pub(crate) fn per_file_history(report: &Report) -> BTreeMap<String, HistoryFile>
 
 pub(crate) fn history_file_changed(before: &HistoryFile, after: &HistoryFile) -> bool {
     before != after
+}
+
+/// `complexity:<function>` for a complexity offender, else the rule's kind:
+/// a file has at most one of each file-level offender.
+fn offender_key(o: &Offender) -> String {
+    match o.detail.split(" - cyclomatic complexity").next() {
+        Some(function) if o.kind == "complexity" => format!("complexity:{function}"),
+        _ => o.kind.clone(),
+    }
+}
+
+/// The marks in `after` that are new or worse than in `before`: an offender
+/// that was not there, a higher severity, or a complexity function that got
+/// more complex. Counting alone missed all three whenever a fix elsewhere in
+/// the same file kept the number of offenders level.
+pub(crate) fn worsened_marks(before: &HistoryFile, after: &HistoryFile) -> Vec<String> {
+    after
+        .offender_marks
+        .iter()
+        .filter(|(key, mark)| match before.offender_marks.get(*key) {
+            None => true,
+            Some(old) => {
+                severity_rank(&mark.severity) > severity_rank(&old.severity)
+                    || (key.starts_with("complexity:") && mark.score > old.score)
+            }
+        })
+        .map(|(key, _)| key.clone())
+        .collect()
+}
+
+/// Did this file regress? With marks on both sides, any worsened mark says so.
+/// Against an older baseline with no marks, the count and worst-CC rule stands.
+fn file_regressed(before: &HistoryFile, after: &HistoryFile) -> bool {
+    let (ob, oa) = (before.offenders, after.offenders);
+    if !before.offender_marks.is_empty() || (ob == 0 && oa == 0) {
+        return !worsened_marks(before, after).is_empty();
+    }
+    oa > ob || (oa == ob && ob > 0 && after.worst_cc > before.worst_cc)
 }
 
 pub(crate) fn compute_delta(
@@ -250,18 +314,9 @@ pub(crate) fn compute_delta(
         // offender: a cc wobble on an otherwise-clean file is summary noise, not a
         // per-file regression, and 0->0 offender lines just clutter the report.
         let cc_moves = oa == ob && ob > 0;
-        if oa < ob || (cc_moves && wa < wb) {
-            improved.push(FileDelta {
-                path: path.clone(),
-                offenders_before: ob,
-                offenders_after: oa,
-                worst_cc_before: wb,
-                worst_cc_after: wa,
-                metrics_before: before.cloned(),
-                metrics_after: Some(cf.clone()),
-                status: "improved".to_string(),
-            });
-        } else if oa > ob || (cc_moves && wa > wb) {
+        // Regression is checked first: fixing one offender while adding another
+        // lowers nothing, and must not read as an improvement.
+        if file_regressed(before.unwrap(), cf) {
             regressed.push(FileDelta {
                 path: path.clone(),
                 offenders_before: ob,
@@ -271,6 +326,17 @@ pub(crate) fn compute_delta(
                 metrics_before: before.cloned(),
                 metrics_after: Some(cf.clone()),
                 status: "regressed".to_string(),
+            });
+        } else if oa < ob || (cc_moves && wa < wb) {
+            improved.push(FileDelta {
+                path: path.clone(),
+                offenders_before: ob,
+                offenders_after: oa,
+                worst_cc_before: wb,
+                worst_cc_after: wa,
+                metrics_before: before.cloned(),
+                metrics_after: Some(cf.clone()),
+                status: "improved".to_string(),
             });
         } else if history_file_changed(before.unwrap(), cf) {
             changed.push(FileDelta {

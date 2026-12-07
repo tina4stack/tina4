@@ -146,7 +146,8 @@ pub(crate) fn code_line_flags(root: tree_sitter::Node, source: &str, lang: Lang)
     if matches!(lang, Lang::Python | Lang::Ruby) {
         return source.lines().map(|l| is_code_line(l, lang)).collect();
     }
-    let mut flags = vec![false; source.lines().count()];
+    let lines: Vec<&str> = source.lines().collect();
+    let mut flags = vec![false; lines.len()];
     let mut stack = vec![root];
     while let Some(node) = stack.pop() {
         if node.kind().contains("comment") {
@@ -155,8 +156,10 @@ pub(crate) fn code_line_flags(root: tree_sitter::Node, source: &str, lang: Lang)
         if node.child_count() == 0 {
             if node.start_byte() < node.end_byte() {
                 let last = node.end_position().row.min(flags.len().saturating_sub(1));
-                for flag in flags.iter_mut().take(last + 1).skip(node.start_position().row) {
-                    *flag = true;
+                // A token spanning rows (a multi-line string) covers its blank
+                // rows too, and a blank row is never code.
+                for row in node.start_position().row..=last {
+                    flags[row] = !lines[row].trim().is_empty();
                 }
             }
             continue;

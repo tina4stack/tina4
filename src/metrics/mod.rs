@@ -3192,6 +3192,33 @@ function f($x) {
     }
 
     #[test]
+    fn blank_lines_inside_a_multi_line_string_are_not_code() {
+        // A template string spans every row it covers, blank ones included.
+        // tina4-js's debug styles gained 25 "code" lines this way.
+        let ts = "const css = `
+:host {
+
+  color: red;
+
+}
+`;
+";
+        assert_eq!(count_loc(ts, Lang::Ts), 5, "the five rows with text on them");
+        let rs = "const S: &str = \"a
+
+
+b\";
+";
+        assert_eq!(count_loc(rs, Lang::Rust), 2);
+        let cpp = "const char *s = R\"(a
+
+
+b)\";
+";
+        assert_eq!(count_loc(cpp, Lang::Cpp), 2);
+    }
+
+    #[test]
     fn block_comment_text_and_dereference_lines_are_counted_right() {
         // A licence block whose lines do not start with `*` is comment, not
         // code; a line starting with a dereference is code, not comment.

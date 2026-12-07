@@ -16,6 +16,9 @@ pub(crate) const IGNORED_DIRS: &[&str] = &[
     ".mypy_cache", ".ruff_cache", "site-packages",
     // Code somebody else maintains, kept in-tree.
     "third_party",
+    // Go's fixture directory: the go tool itself ignores it, and it routinely
+    // holds deliberately malformed source that a scan would refuse by name.
+    "testdata",
 ];
 
 /// Build output, not source: a bundled/minified asset that no human maintains.
@@ -36,14 +39,16 @@ pub(crate) fn is_generated_asset(path: &Path) -> bool {
         || name.ends_with(".bundle.js")
         || name.ends_with("-min.js")
         || name.ends_with(".map")
-        // Generator output in C and C++ trees: protobuf, Qt's moc, bison, flex.
-        || name.ends_with(".pb.cc")
-        || name.ends_with(".pb.h")
         || name.starts_with("moc_")
-        || name.ends_with(".tab.c")
-        || name.ends_with(".tab.h")
         || name == "lex.yy.c"
+        || GENERATOR_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
 }
+
+/// Generator output by suffix: protobuf (C++ and Go), bison. Qt's `moc_` prefix
+/// and flex's `lex.yy.c` are matched by name above. `.pb.go` also carries the
+/// "DO NOT EDIT" header that `looks_generated` catches, but the name says so
+/// before the file is read. A list, so a new generator adds no branch.
+const GENERATOR_SUFFIXES: &[&str] = &[".pb.cc", ".pb.h", ".tab.c", ".tab.h", ".pb.go"];
 
 /// Source a tool wrote, marked the way Go standardised and protoc, stringer,
 /// sqlc and most other generators follow: a line near the top saying
@@ -74,7 +79,7 @@ pub(crate) fn is_default_non_production_source(path: &Path) -> bool {
         || name.ends_with("_spec.rb")
         || name.ends_with("test.php")
         || is_c_family_test_name(path)
-        || [".test.ts", ".test.tsx", ".test.js", ".test.jsx", ".spec.ts", ".spec.tsx", ".spec.js", ".spec.jsx"]
+        || [".test.ts", ".test.tsx", ".test.js", ".test.jsx", ".spec.ts", ".spec.tsx", ".spec.js", ".spec.jsx", "_test.go"]
             .iter()
             .any(|suffix| name.ends_with(suffix))
 }

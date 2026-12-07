@@ -20,6 +20,7 @@ pub(crate) fn is_import_node(kind: &str, lang: Lang) -> bool {
         Lang::Ts => matches!(kind, "import_statement"),
         Lang::Rust => matches!(kind, "use_declaration" | "mod_item"),
         Lang::C | Lang::Cpp => kind == "preproc_include",
+        Lang::Go => kind == "import_spec",
     }
 }
 
@@ -71,6 +72,7 @@ pub(crate) fn extract_import_specs(root: Node, lang: Lang, src: &[u8]) -> Vec<St
             Lang::Rust => rust_import_specs(node, kind, src, &mut specs),
             Lang::Ruby => ruby_import_specs(node, kind, src, &mut specs),
             Lang::C | Lang::Cpp => c_import_specs(node, kind, src, &mut specs),
+            Lang::Go => go_import_specs(node, kind, src, &mut specs),
         }
         let mut c = node.walk();
         for child in node.children(&mut c) {
@@ -248,6 +250,22 @@ pub(crate) fn c_import_specs(node: Node, kind: &str, src: &[u8], specs: &mut Vec
     }
 }
 
+/// Go import specifiers: the path of every `import_spec`, as written, whether
+/// it is grouped, aliased (`str "strings"`), blank (`_ "embed"`) or dot-imported.
+/// Standard-library paths are kept here, like C's quoted includes are: whether
+/// one is internal is decided at resolution, against go.mod.
+pub(crate) fn go_import_specs(node: Node, kind: &str, src: &[u8], specs: &mut Vec<String>) {
+    if kind != "import_spec" {
+        return;
+    }
+    if let Some(t) = node.child_by_field_name("path").and_then(|p| p.utf8_text(src).ok()) {
+        let inner = unquote(t);
+        if !inner.is_empty() {
+            specs.push(inner);
+        }
+    }
+}
+
 /// Ruby import specifiers for one AST node (require/require_relative/load/autoload).
 pub(crate) fn ruby_import_specs(node: Node, kind: &str, src: &[u8], specs: &mut Vec<String>) {
     if kind == "call" {
@@ -311,11 +329,97 @@ pub(crate) fn resolve_import(
         Lang::Rust => rust_resolve_candidates(spec, from_rel),
         Lang::Php => php_resolve_candidates(spec, &dir, root_pkg),
         Lang::C | Lang::Cpp => c_resolve_candidates(spec, &dir),
+        // A Go import names a package (a directory), not a file, so it can
+        // resolve to several files at once; see `resolve_import_targets`.
+        Lang::Go => go_package_files(spec, from_rel, paths, root_pkg),
     };
 
     candidates
         .into_iter()
         .find(|c| !c.is_empty() && c != from_rel && paths.contains(c))
+}
+
+/// Every file an import specifier reaches inside the scanned set.
+///
+/// One file for every language but Go. A Go import names a PACKAGE, which is a
+/// directory of files that all see each other, so the honest edge set is one
+/// edge to each non-test `.go` file in that directory: a change to any of them
+/// can break the importer, and each of them is depended on by it. Picking one
+/// "representative" file instead would pile the whole package's afferent
+/// coupling onto an arbitrary file and leave its siblings reading as unused.
+pub(crate) fn resolve_import_targets(
+    spec: &str,
+    from_rel: &str,
+    lang: Lang,
+    paths: &HashSet<String>,
+    root_pkg: Option<&str>,
+) -> Vec<String> {
+    if lang == Lang::Go {
+        return go_package_files(spec, from_rel, paths, root_pkg);
+    }
+    resolve_import(spec, from_rel, lang, paths, root_pkg).into_iter().collect()
+}
+
+/// The scan-root directory a Go import path names, or None when it is outside
+/// this module. `module_root` is the import path of the scan root itself: the
+/// go.mod `module` line, plus the scan root's offset under go.mod's directory
+/// (see `go_scan_import_root`). Without a go.mod nothing resolves, which is
+/// right: with no module path there is no way to tell `example.com/x/db` from a
+/// dependency. The standard library (`fmt`, `net/http`) never starts with the
+/// module path, so it is external without a list of its packages.
+pub(crate) fn go_package_dir(spec: &str, module_root: &str) -> Option<String> {
+    if spec == module_root {
+        return Some(String::new());
+    }
+    spec.strip_prefix(module_root)?.strip_prefix('/').map(str::to_string)
+}
+
+/// Non-test `.go` files of the package `spec` names, sorted. The importing
+/// file itself is never its own target.
+pub(crate) fn go_package_files(
+    spec: &str,
+    from_rel: &str,
+    paths: &HashSet<String>,
+    module_root: Option<&str>,
+) -> Vec<String> {
+    let Some(dir) = module_root.and_then(|root| go_package_dir(spec, root)) else {
+        return Vec::new();
+    };
+    let mut files: Vec<String> = paths
+        .iter()
+        .filter(|p| p.ends_with(".go") && !p.ends_with("_test.go") && p.as_str() != from_rel)
+        .filter(|p| parent_dir(p) == dir)
+        .cloned()
+        .collect();
+    files.sort();
+    files
+}
+
+/// The import path of the scan root: the `module` line of the nearest go.mod
+/// at or above it, joined with the scan root's path below that go.mod. Scanning
+/// `internal/` of `module example.com/app` gives `example.com/app/internal`, so
+/// `example.com/app/internal/db` resolves to the scanned directory `db`.
+pub(crate) fn go_scan_import_root(scan_root: &str) -> Option<String> {
+    let root = Path::new(scan_root);
+    let dir = if root.is_file() { root.parent()?.to_path_buf() } else { root.to_path_buf() };
+    let dir = fs::canonicalize(&dir).ok()?;
+    let module_dir = dir.ancestors().find(|d| d.join("go.mod").is_file())?;
+    let module = go_mod_module_path(&fs::read_to_string(module_dir.join("go.mod")).unwrap_or_default())?;
+    // `module_dir` is an ancestor of `dir`, so the prefix always strips.
+    let below = dir.strip_prefix(module_dir).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+    Some(if below.is_empty() { module } else { format!("{module}/{below}") })
+}
+
+/// The module path from go.mod's `module` directive. Quoting and a trailing
+/// `//` comment are both legal there.
+pub(crate) fn go_mod_module_path(go_mod: &str) -> Option<String> {
+    go_mod.lines().find_map(go_module_directive)
+}
+
+fn go_module_directive(line: &str) -> Option<String> {
+    let rest = line.trim().strip_prefix("module")?;
+    let path = rest.split("//").next().unwrap_or("").trim().trim_matches('"').trim_matches('`');
+    (!path.is_empty() && rest.starts_with([' ', '\t'])).then(|| path.to_string())
 }
 
 /// Python: relative dots climb package levels; absolute names map onto the

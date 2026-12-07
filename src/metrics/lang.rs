@@ -24,6 +24,7 @@ pub(crate) enum Lang {
     // node kinds the engine reads are named the same in both grammars.
     C,
     Cpp,
+    Go,
 }
 
 impl Lang {
@@ -44,6 +45,7 @@ impl Lang {
             // SQL, not C++, and would be measured as rubble.
             "c" => Some(Lang::C),
             "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx" | "h" => Some(Lang::Cpp),
+            "go" => Some(Lang::Go),
             _ => None,
         }
     }
@@ -57,6 +59,7 @@ impl Lang {
             Lang::Rust => tree_sitter_rust::LANGUAGE.into(),
             Lang::C => tree_sitter_c::LANGUAGE.into(),
             Lang::Cpp => tree_sitter_cpp::LANGUAGE.into(),
+            Lang::Go => tree_sitter_go::LANGUAGE.into(),
         }
     }
 
@@ -111,7 +114,8 @@ pub(crate) fn is_code_line(line: &str, lang: Lang) -> bool {
         // in the worst file, never enough to move an MI band.
         // C and C++ use the same comment shapes and carry the same `*ptr = x;`
         // limitation. Preprocessor lines (`#include`, `#ifdef`) are code.
-        Lang::Ts | Lang::Rust | Lang::C | Lang::Cpp => !(t.starts_with("//") || t.starts_with("/*") || t.starts_with('*')),
+        // Go has exactly the C comment shapes (`//`, `/* */`), so the same rule.
+        Lang::Ts | Lang::Rust | Lang::C | Lang::Cpp | Lang::Go => !(t.starts_with("//") || t.starts_with("/*") || t.starts_with('*')),
     }
 }
 

@@ -8,8 +8,11 @@ cannot read are refused by the existing parse-health guard and named in the repo
 ## Scope
 
 - [x] Prove the grammar loads on this runtime (ABI), by a real parse.
-- [x] Measure parse damage on a real Go corpus - NOT DONE: none exists on this machine
-      (see below). Not downloaded, by instruction.
+- [x] Measure parse damage on a real Go corpus: Go's own `src` plus six modules, 5.1M
+      lines (see below). 0.011% damage in accepted files on GOROOT.
+- [x] Multi-module trees and `go.work`: every go.mod under the scan root is read.
+- [x] `module std` (GOROOT/src) resolves its own imports.
+- [x] A symlinked file is skipped like a symlinked directory.
 - [x] `Lang::Go`: extension mapping, grammar, comment-line rule (the C one).
 - [x] Cyclomatic complexity decision nodes, one function per language (`go_decision`).
 - [x] Function nodes: `function_declaration`, `method_declaration`, `func_literal`.
@@ -37,13 +40,50 @@ release profile, base `bf374a0` vs this branch.
 
 ## The damage measurement (the Pascal gate)
 
-NOT MEASURED. There is no Go corpus on this machine: no Go install (no `go` on PATH, no
-`C:\Program Files\Go`, no `C:\Go`, no `~/sdk`), no module cache (`~/go/pkg/mod`), and a
-search of `C:\Users\andre`, `D:\`, `C:\ProgramData` and `C:\Program Files` for `*.go`
-found two 15-line `doc.go` files from an editor extension, both at parse health 1.000.
-By instruction nothing was downloaded. **Open:** run the measurement on Go's own
-`src/` (GOROOT) and a module cache before the first release that claims `.go`, with the
-same method as `plan/metrics-c-cpp.md`.
+Measured on 2026-12-07, owner-approved download (shallow clones, scratchpad, deleted
+afterwards). Same method as `plan/metrics-c-cpp.md`, through the engine itself
+(`--include-non-production`, `testdata/` and `vendor/` excluded; `testdata` holds
+deliberately broken Go). Damaged lines are in ACCEPTED files only.
+
+| corpus | Go-tree files | lines | damaged lines | % | refused |
+|---|---|---|---|---|---|
+| gin | 98 | 24,258 | 0 | 0.000% | 0 |
+| cobra | 36 | 16,765 | 0 | 0.000% | 0 |
+| caddy | 429 | 139,843 | 0 | 0.000% | 0 |
+| prometheus (with its TS UI) | 1,029 | 450,747 | 4 (all `.tsx`) | 0.001% | 0 |
+| consul (with its JS UI) | 3,530 | 791,266 | 2 (a `.js` blueprint) | 0.000% | 4 `.js` templates |
+| etcd | 1,067 | 201,368 | 195 | 0.097% | 17 |
+| **Go `src` (GOROOT)** | 5,917 | 1,762,824 | 193 | **0.011%** | 9 |
+
+Why files are refused or damaged - every case is Go syntax newer than the grammar:
+
+- **`new(expr)`** (Go 1.26): `new(uint64(10))`, `new(time.Unix(0, 0).UTC())`. A MISSING `)`
+  on that one line; in a large composite-literal table the whole file becomes ERROR
+  (`encoding/json/v2/arshal_test.go`, `bench_test.go`). All 6 non-symlink etcd refusals.
+- **Generic methods** (`func (t T[P]) G[R any](...)`, `runtime/traceback_test.go` from
+  line 831).
+- `simd/internal/spec/mathlib_test.go`: elided composite literals as call arguments.
+- etcd's other 11 refusals are symlinks checked out as one-line text files on Windows
+  (`core.symlinks=false`); on Linux they are now skipped (see the symlink fix).
+- The `.c`/`.h` refusals in GOROOT are cgo test stubs and assembler headers.
+
+tree-sitter-go 0.25.0 was tried: no better on any of these files, and worse on
+`traceback_test.go` (whole file ERROR). The grammar stays at 0.23.4. Refusal is the
+right outcome: the guard names the files, and nothing in an accepted file is distorted.
+
+Coupling before and after reading every go.mod (Go files only):
+
+| corpus | edges before | after | isolated files before | after |
+|---|---|---|---|---|
+| etcd (`go.work`, 14 modules) | 16 | 15,227 | 1,049 / 1,067 | 122 |
+| Go `src` (`module std` + `cmd`) | 0 | 732,520 | 5,852 / 5,852 | 146 |
+| consul (15 go.mod) | 118,736 | 118,668 | 212 | 211 |
+| gin, cobra, caddy, prometheus | unchanged | | | |
+
+consul's 68 fewer edges are its `proto-gen-rpc-glue/e2e` fixture: a stub module that
+declares `github.com/hashicorp/consul/agent/structs`. Its own imports now reach its own
+stub. A plain longest-prefix rule sent the root module's 49,818 imports of the real
+package to that stub, which is why the importing file's own module answers first.
 
 What is known without a corpus: Go has no preprocessor, so the cause that refused 139
 Firebird files (an `#if` splitting a construct) cannot occur. Every Go construct the
@@ -211,17 +251,16 @@ never scanned (no refusal), `api/kv.pb.go` was never measured. The one import of
 
 ## Open questions
 
-1. **Parse damage on a real corpus is unmeasured.** No Go source exists on this machine
-   and nothing was downloaded. Run the `plan/metrics-c-cpp.md` method on GOROOT `src/`
-   and a module cache before a release announces Go.
+1. ~~Parse damage on a real corpus is unmeasured.~~ Measured, see above. Go 1.26
+   syntax (`new(expr)`, generic methods) is refused until the grammar learns it.
 2. **Package coupling: per-file edges or one representative?** Chosen: one edge per
    non-test file of the imported package. It makes `coupling_efferent` count files, not
    packages (an importer of a 20-file package gets Ce 20). If the owner prefers Ce to
    count packages, the alternative is a representative file (`<dir>/<dir>.go`, else
    the first non-test file), at the cost of piling Ca on one file.
-3. **Multi-module trees.** Only the nearest go.mod at or above the scan root is read.
-   Scanning a directory that CONTAINS several modules (or a `go.work`) resolves none of
-   their internal imports. Reading every go.mod under the scan root would fix it.
+3. ~~Multi-module trees.~~ Fixed: every go.mod under the scan root is read; the
+   importing file's own module answers first, then the longest module path, and a
+   module only answers when the package has files in it.
 4. **`testdata` is ignored for every language,** not just Go. No other language here uses
    the name for source, but it is a global change.
 5. **Receiver naming:** `(*Store).Put` and `Store.String` for one type, as Go prints

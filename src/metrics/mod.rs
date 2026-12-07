@@ -406,12 +406,9 @@ pub fn sub(a: i32, b: i32) -> i32 {
     /// systematically wrong - if the decision set or the operand-leaf list were
     /// badly off, Rust's MI would drift away from the other four and every
     /// number in the audit would be quietly mis-scaled. Measured at the time of
-    /// writing: rust 70.4, ts 72.4, ruby 72.4, php 71.0.
-    ///
-    /// Python is excluded from the band on purpose: it alone uses the ast-exact
-    /// `py_halstead` (volume 12 here against the generic walk's 31) because it
-    /// alone has a cross-language parity target, so it legitimately scores
-    /// higher and is not evidence of anything about Rust.
+    /// writing: rust 70.4, ts 72.4, ruby 72.4, php 71.0. Python joined the band
+    /// when it moved onto the shared Halstead walk; before that it scored a
+    /// volume of 12 here against everyone else's 31.
     #[test]
     fn rust_maintainability_is_in_band_with_the_other_languages() {
         let cases = [
@@ -434,6 +431,11 @@ pub fn sub(a: i32, b: i32) -> i32 {
                 "ruby",
                 Lang::Ruby,
                 "def add(a, b)\n  a + b\nend\n\ndef sub(a, b)\n  a - b\nend\n",
+            ),
+            (
+                "python",
+                Lang::Python,
+                "def add(a, b):\n    return a + b\n\n\ndef sub(a, b):\n    return a - b\n",
             ),
         ];
         let mut scores = Vec::new();
@@ -905,7 +907,7 @@ pub fn sub(a: i32, b: i32) -> i32 {
         assert_eq!(main.dep_count, 5, "every import, as written");
         let edges = &report.dependency_graph["cmd/main.go"];
         assert_eq!(edges, &["internal/db/conn.go", "internal/db/query.go", "util/util.go"], "one edge per non-test file of each internal package");
-        assert_eq!(main.coupling_efferent, 3);
+        assert_eq!(main.coupling_efferent, 2, "two packages, however many files they hold");
         let conn = report.files.iter().find(|f| f.path == "internal/db/conn.go").unwrap();
         assert_eq!(conn.coupling_afferent, 1, "every file of the imported package is depended on");
         assert!(report.dependency_graph["internal/db/conn_test.go"].is_empty(), "stdlib `testing` is external");
@@ -2599,8 +2601,94 @@ impl Config {
         assert_eq!(fm.loc, 81);
         assert_eq!(fm.complexity, 14);
         assert_eq!(fm.functions, 7);
-        assert_eq!(fm.maintainability, 39.4);
+        // 39.4 until Python joined the shared Halstead walk: its own names
+        // and attribute names now count as operands, as in every other language.
+        assert_eq!(fm.maintainability, 37.7);
         assert_eq!(fm.avg_complexity, 2.0);
+    }
+
+    /// One Halstead definition: the same two functions score the same volume
+    /// in every language that can write them without types. Python scored 12
+    /// here against everyone else's 31.02 while it had a walk of its own.
+    #[test]
+    fn the_same_function_has_the_same_halstead_volume_in_every_language() {
+        for (name, lang, src) in [
+            ("python", Lang::Python, "def add(a, b):
+    return a + b
+
+def sub(a, b):
+    return a - b
+"),
+            ("ruby", Lang::Ruby, "def add(a, b)
+  a + b
+end
+
+def sub(a, b)
+  a - b
+end
+"),
+            ("php", Lang::Php, "<?php
+function add($a, $b) {
+    return $a + $b;
+}
+
+function sub($a, $b) {
+    return $a - $b;
+}
+"),
+            ("js", Lang::Ts, "function add(a, b) {
+    return a + b;
+}
+
+function sub(a, b) {
+    return a - b;
+}
+"),
+        ] {
+            let (fm, _f, _s) = measured(lang, src, "t", false);
+            assert_eq!(fm.halstead_volume, 31.02, "{name}");
+        }
+        // Python-only operators: `in` inside a comparison is one, `in` in a
+        // for clause is syntax; `:=` and `@` are operators.
+        assert_eq!(halstead_operators(Lang::Python, "def f(a, b):
+    for a in b:
+        pass
+"), Vec::<String>::new());
+        assert_eq!(halstead_operators(Lang::Python, "def f(a, b):
+    return a in b
+"), vec!["in"]);
+        assert_eq!(halstead_operators(Lang::Python, "def f(a, b):
+    return (c := a @ b)
+"), vec![":=", "@"]);
+    }
+
+    /// `<` and `>` around template and type arguments are brackets: a generic
+    /// type must not read as two comparisons.
+    #[test]
+    fn angle_brackets_around_type_arguments_are_not_comparisons() {
+        assert_eq!(
+            halstead_operators(Lang::Cpp, "bool f(vector<int> v, int a, int b) { return a < b; }
+"),
+            vec!["<"],
+            "only the comparison counts"
+        );
+        assert_eq!(halstead_operators(Lang::Cpp, "template <typename T> T g(T a) { return a; }
+"), Vec::<String>::new());
+        assert_eq!(halstead_operators(Lang::Rust, "fn f(v: Vec<i32>, a: i32, b: i32) { g(a > b) }
+"), vec![">"]);
+        assert_eq!(halstead_operators(Lang::Ts, "function f(v: Map<string, number>, a: number, b: number) { return a > b; }
+"), vec![">"]);
+    }
+
+    /// The operator tokens the Halstead walk counts in `src`, in order.
+    fn halstead_operators(lang: Lang, src: &str) -> Vec<String> {
+        let mut parser = Parser::new();
+        parser.set_language(&lang.tree_sitter_language()).unwrap();
+        let tree = parser.parse(src, None).unwrap();
+        let mut operators = Halstead::default();
+        let mut operands = Halstead::default();
+        generic_halstead(tree.root_node(), None, src.as_bytes(), lang, &mut operators, &mut operands);
+        operators.seen.clone()
     }
 
     // ── Test detection: the class-symbol stage ──────────────────────────

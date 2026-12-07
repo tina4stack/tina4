@@ -153,7 +153,7 @@ pub(crate) fn analyze_targets(files: &[PathBuf], scan_root: &str) -> Report {
     }
 
     for fm in file_metrics.iter_mut() {
-        let ce = dependency_graph.get(&fm.path).map_or(0, |v| v.len());
+        let ce = dependency_graph.get(&fm.path).map_or(0, |v| efferent_units(&fm.path, v));
         let ca = *afferent.get(&fm.path).unwrap_or(&0);
         fm.coupling_efferent = ce;
         fm.coupling_afferent = ca;

@@ -87,8 +87,8 @@ pub(crate) const MIN_PARSE_HEALTH: f64 = 0.95;
 
 /// Deepest AST nesting the engine's RECURSIVE walks will attempt.
 ///
-/// Five walks recurse once per tree level - `collect_functions`,
-/// `count_own_decisions`, `py_halstead`, `generic_halstead` and
+/// Four walks recurse once per tree level - `collect_functions`,
+/// `count_own_decisions`, `generic_halstead` and
 /// `collect_fragments` - and none of them had a bound. Measured on macOS 26.5.2
 /// arm64 against the 58f7f73 release binary: a 60,000-term left-associative
 /// Python expression written one term per line parses fine (tree depth 60,003),

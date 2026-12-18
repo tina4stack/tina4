@@ -284,7 +284,9 @@ binary via `which::which("claude")` and — because on Windows `claude` is a
 - **AI-skills currency check** (`doctor.rs`): `install-skills.sh`/`.ps1` record the
   ref they installed in a GLOBAL marker under each target
   (`~/.claude/skills`, `~/.agents/skills`, `~/.cursor/skills`, `~/.hermes/skills`
-  → `.tina4-skills-ref`); `tina4 doctor` reads those markers, fetches the current
+  → `.tina4-skills-ref`) and, beside it, the checksums of what they wrote
+  (`.tina4-skills.sha256`, the record `tina4 skills` compares against to spot an edited
+  skill - every installer must write it); `tina4 doctor` reads the ref markers, fetches the current
   pinned ref from the same installer (`https://tina4.com/install-skills.sh`, so
   "latest" equals what a refresh installs), and reports Claude / Codex + DeepSeek /
   Cursor / Hermes separately (current / update-available / offline / not-recorded).

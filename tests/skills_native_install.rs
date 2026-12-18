@@ -330,3 +330,122 @@ fn which_curl() -> PathBuf {
     }
     panic!("no curl on PATH; the CLI's download primitive needs it");
 }
+
+// ── The script installers and this client share one record of what is installed ──
+
+/// Every file `install-skills.sh` fetches: the paths in this repo's own
+/// `skills.sha256`, so the list cannot drift from the script's.
+fn shipped_relpaths() -> Vec<String> {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("skills.sha256");
+    fs::read_to_string(manifest)
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.split_once("  ").map(|(_, path)| path.to_string()))
+        .collect()
+}
+
+/// Add a full skills release called `reference` under `root`. Every file's
+/// content names the release, so each refresh changes every skill.
+fn add_release(root: &Path, reference: &str) {
+    let ref_dir = root.join(reference);
+    let mut manifest = String::new();
+    for relpath in shipped_relpaths() {
+        let file = ref_dir.join(&relpath);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let bytes = format!("{relpath} from {reference}\n").into_bytes();
+        fs::write(&file, &bytes).unwrap();
+        manifest.push_str(&format!("{}  {relpath}\n", sha256_hex(&bytes)));
+    }
+    fs::write(ref_dir.join("skills.sha256"), manifest).unwrap();
+}
+
+/// Install `reference` for claude with the client, or with `install-skills.sh`.
+fn refresh(with_script: bool, home: &Path, root: &Path, reference: &str) -> String {
+    let mut cmd = if with_script {
+        let mut sh = Command::new("sh");
+        sh.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("install-skills.sh"));
+        sh
+    } else {
+        let mut client = Command::new(env!("CARGO_BIN_EXE_tina4"));
+        client.args(["skills", "claude"]);
+        client
+    };
+    let url = file_url(root);
+    let out = cmd
+        .env("HOME", home)
+        .env("TINA4_SKILLS_HOME", home)
+        .env("TINA4_SKILLS_TARGET", "claude")
+        .env("TINA4_SKILLS_REF", reference)
+        .env("TINA4_SKILLS_TINA4_ROOT", &url)
+        .env("TINA4_SKILLS_JSDELIVR_ROOT", &url)
+        .env("TINA4_SKILLS_RAW_ROOT", &url)
+        .env("TINA4_SKILLS_RETRY_DELAY", "0")
+        .env("TINA4_SKILLS_RETRY_COUNT", "1")
+        .output()
+        .expect("could not run the installer");
+    let all = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "installing {reference} failed:\n{all}");
+    all
+}
+
+/// The backups a refresh left in the claude skills directory.
+fn backups(home: &Path) -> Vec<PathBuf> {
+    fs::read_dir(home.join(".claude/skills"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.to_string_lossy().contains(".tina4-backup-"))
+        .collect()
+}
+
+/// `install-skills.sh` used to leave the client's record of the PREVIOUS install
+/// in place, so the next `tina4 skills` took every skill the script had updated
+/// for a local edit and backed it up.
+#[test]
+fn a_script_install_between_two_client_installs_is_not_a_local_edit() {
+    let root = private_dir("releases");
+    let home = private_dir("home-mixed");
+    for reference in ["1.0.0", "2.0.0", "3.0.0"] {
+        add_release(&root, reference);
+    }
+
+    refresh(false, &home, &root, "1.0.0");
+    refresh(true, &home, &root, "2.0.0");
+    let output = refresh(false, &home, &root, "3.0.0");
+
+    assert_eq!(backups(&home), Vec::<PathBuf>::new(), "nothing was edited:\n{output}");
+    assert_eq!(
+        fs::read_to_string(home.join(".claude/skills/tina4-js/SKILL.md")).unwrap(),
+        "tina4-js/SKILL.md from 3.0.0\n"
+    );
+    let _ = fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(&home);
+}
+
+/// The record has to be the real one, not merely absent: an edit made after a
+/// script install is still an edit, and only that skill is backed up.
+#[test]
+fn an_edit_made_after_a_script_install_is_still_backed_up() {
+    let root = private_dir("releases-edit");
+    let home = private_dir("home-edit");
+    for reference in ["1.0.0", "2.0.0"] {
+        add_release(&root, reference);
+    }
+
+    refresh(true, &home, &root, "1.0.0");
+    fs::write(home.join(".claude/skills/tina4-js/SKILL.md"), "my own notes\n").unwrap();
+    let output = refresh(false, &home, &root, "2.0.0");
+
+    let found = backups(&home);
+    assert_eq!(found.len(), 1, "exactly the edited skill is backed up:\n{output}");
+    assert!(found[0].to_string_lossy().contains(".tina4-js.tina4-backup-"));
+    assert_eq!(
+        fs::read_to_string(found[0].join("SKILL.md")).unwrap(),
+        "my own notes\n"
+    );
+    let _ = fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(&home);
+}

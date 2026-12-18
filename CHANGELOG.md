@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- The skills install scripts (`install-skills.sh`, `install-skills.ps1`) record
+  what they installed in `.tina4-skills.sha256`, as `tina4 skills` does. Without
+  it, the next `tina4 skills` backed up every skill although nothing had been
+  edited. On a machine that only ever used the scripts, it missed a real edit and
+  overwrote it with no backup. (tina4stack/tina4#182)
+
 ## 3.8.118 - 2026-12-07
 
 ### Added

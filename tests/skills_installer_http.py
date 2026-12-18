@@ -204,6 +204,13 @@ def verify_install(
     for relative in expected:
         destination = skill_home / relative
         assert (destination / ".tina4-skills-ref").read_text().strip() == expected_ref
+        # The record `tina4 skills` reads to tell an edited skill from a clean one
+        # (INSTALLED_MANIFEST in src/skills.rs). Byte for byte: a byte order mark
+        # or a CRLF here would make the client misread a line.
+        record = destination / ".tina4-skills.sha256"
+        assert record.is_file() and record.read_bytes() == manifest_bytes(), (
+            f"{target}: {relative} does not record what was installed"
+        )
         for skill, references in INSTALLS.items():
             assert (destination / skill / "SKILL.md").is_file(), (target, relative, skill)
             for reference in references:

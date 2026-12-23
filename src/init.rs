@@ -1381,7 +1381,7 @@ route('/', homePage);
 route('/about', () => html`
   <div class="page">
     <h1>About</h1>
-    <p>Built with <a href="https://github.com/tina4stack/tina4-js">tina4-js</a> — a sub-3KB reactive framework.</p>
+    <p>Built with <a href="https://github.com/tina4stack/tina4-js">tina4-js</a> — a reactive framework with an under-4KB core.</p>
     <a href="/">Back home</a>
   </div>
 `);
@@ -1423,7 +1423,7 @@ export function homePage() {
       <div class="star">&#9733;</div>
       <h1>Tina4<span class="js">js</span></h1>
       <p class="tagline">The Intelligent Native Application 4ramework</p>
-      <p class="version">v${(window as any).TINA4JS_VERSION || '1.0'} &mdash; Sub-3KB Reactive Frontend</p>
+      <p class="version">v${(window as any).TINA4JS_VERSION || '1.0'} &mdash; Reactive Frontend, Under-4KB Core</p>
 
       <div class="features">
         <div class="feature">

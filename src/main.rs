@@ -3438,7 +3438,7 @@ fn handle_tina4js_ai(_all: bool, force: bool) {
     } else {
         let content = r#"# Tina4-js Project
 
-Frontend project using tina4-js — the sub-3KB reactive framework.
+Frontend project using tina4-js — the reactive framework with an under-4KB core.
 
 ## Build & Dev
 

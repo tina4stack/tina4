@@ -533,21 +533,25 @@ pub fn resolve_cmd(cmd: &str) -> String {
     cmd.to_string()
 }
 
-/// Pure PATH + PATHEXT resolution, mirroring `where.exe`: the first
-/// `<dir>/<cmd>` (as given) or `<dir>/<cmd><ext>` for which `exists` is true,
-/// scanning `dirs` in order and, within each, the as-given name before each
-/// extension in `exts` order. `which`-free and filesystem-free, so it is
-/// unit-tested with a fake `exists` on any platform even though `resolve_cmd`
-/// only calls it on Windows.
+/// Pure PATH + PATHEXT resolution: the first `<dir>/<cmd>` (as given) or
+/// `<dir>/<cmd><ext>` for which `exists` is true, scanning `dirs` in order
+/// and, within each, the as-given name before each extension in `exts` order.
+/// The as-given name counts only when it already has an extension, as
+/// Windows itself runs it: npm puts an extensionless `npx` shell script
+/// beside `npx.cmd`, and RubyInstaller a `bundle` beside `bundle.bat`, and
+/// neither extensionless file can be spawned there. `which`-free, so it is
+/// unit-tested on any platform even though `resolve_cmd` only calls it on
+/// Windows.
 pub(crate) fn resolve_executable<F: Fn(&std::path::Path) -> bool>(
     cmd: &str,
     dirs: &[std::path::PathBuf],
     exts: &[String],
     exists: F,
 ) -> Option<std::path::PathBuf> {
+    let has_extension = std::path::Path::new(cmd).extension().is_some();
     for dir in dirs {
         let as_given = dir.join(cmd);
-        if exists(&as_given) {
+        if has_extension && exists(&as_given) {
             return Some(as_given);
         }
         for ext in exts {
@@ -659,6 +663,29 @@ mod tests {
             resolve_executable("composer.bat", &dirs, &exts, |c| *c == asis),
             Some(asis)
         );
+    }
+
+    /// The shims as they sit on disk: npm installs `npx` (a shell script)
+    /// beside `npx.cmd`, RubyInstaller `bundle` beside `bundle.bat`. Real
+    /// files in a temp dir, the default PATHEXT set (lower-cased so the
+    /// names match on a case-sensitive CI filesystem too), and the
+    /// filesystem check resolve_cmd itself uses. The extensionless twin
+    /// cannot be spawned on Windows, so the shim must win for both kinds.
+    #[test]
+    fn resolve_executable_picks_the_cmd_and_bat_shim_over_the_extensionless_twin() {
+        let dir = std::env::temp_dir().join(format!("tina4-shims-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["npx", "npx.cmd", "bundle", "bundle.bat"] {
+            std::fs::write(dir.join(name), "shim").unwrap();
+        }
+        let dirs = vec![dir.clone()];
+        let exts = [".com", ".exe", ".bat", ".cmd"].map(String::from).to_vec();
+        let is_file = |c: &std::path::Path| c.is_file();
+        assert_eq!(resolve_executable("npx", &dirs, &exts, is_file), Some(dir.join("npx.cmd")));
+        assert_eq!(resolve_executable("bundle", &dirs, &exts, is_file), Some(dir.join("bundle.bat")));
+        assert_eq!(resolve_executable("bundle.bat", &dirs, &exts, is_file), Some(dir.join("bundle.bat")));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -1682,9 +1682,26 @@ fn report_php_launcher_missing() {
     );
 }
 
-/// Resolve the language CLI command and arguments for the detected project.
-/// PHP needs special handling: `php vendor/bin/tina4php` instead of bare `tina4php`.
+/// Resolve the language CLI command and arguments for the detected project,
+/// with the program already resolved to a spawnable path.
+///
+/// Every launcher this picks is a `.cmd` / `.bat` shim on Windows: `npx.cmd`,
+/// `bundle.bat`, the global `tina4ruby.bat` and `tina4nodejs.cmd`. Rust's
+/// `Command` resolves a bare name by appending `.exe` only, so handing it
+/// `"npx"` failed every delegated command on a Node project with "program not
+/// found" (`tina4 routes`, `tina4 test`, `tina4 --help`'s manifest query, the
+/// PHP serve path). `console::resolve_cmd` finds the shim through PATHEXT and
+/// returns its full path, which `Command` does spawn. On POSIX it changes
+/// nothing a shell would not also have found.
 pub(crate) fn resolve_cli(info: &detect::ProjectInfo) -> (String, Vec<String>) {
+    let (program, args) = framework_cli(info);
+    (console::resolve_cmd(&program), args)
+}
+
+/// The launcher [`resolve_cli`] resolves: program name (possibly bare) and its
+/// leading arguments. PHP needs special handling: `php vendor/bin/tina4php`
+/// instead of bare `tina4php`.
+fn framework_cli(info: &detect::ProjectInfo) -> (String, Vec<String>) {
     match info.language.as_str() {
         "php" => {
             let vendor_path = console::php_vendor_bin("tina4php");

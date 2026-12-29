@@ -3,6 +3,14 @@
 ## Unreleased
 
 ### Fixed
+- `tina4 routes`, `tina4 test` and every other command handed to the framework
+  CLI work on Windows for Node and Ruby projects. The CLI spawned `npx` and
+  `bundle` by bare name, but on Windows those are `npx.cmd` and `bundle.bat`,
+  which Rust's process spawn never finds, so the command stopped with
+  "Failed to run npx tina4nodejs routes: program not found". The launcher is now
+  resolved to its full path first, the same way `tina4 serve` already resolves
+  `php` and `node`. This also fixes the global `tina4ruby` / `tina4nodejs`
+  fallbacks and `tina4 install ruby` installing Bundler through `gem`.
 - The skills install scripts (`install-skills.sh`, `install-skills.ps1`) record
   what they installed in `.tina4-skills.sha256`, as `tina4 skills` does. Without
   it, the next `tina4 skills` backed up every skill although nothing had been

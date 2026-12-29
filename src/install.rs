@@ -449,7 +449,9 @@ fn install_ruby() {
         println!("  {} Bundler already installed", icon_ok().green());
     } else {
         println!("  {} Installing Bundler...", icon_play().green());
-        let _ = Command::new("gem")
+        // `gem` is `gem.cmd` on Windows (RubyInstaller); a bare name is not
+        // spawnable there, so resolve it like every other `.cmd` shim.
+        let _ = Command::new(crate::console::resolve_cmd("gem"))
             .args(["install", "bundler"])
             .status();
     }

@@ -48,6 +48,18 @@ jobs:
       - run: python3 tests/release_integrity.py
       - run: python3 tests/test_release_inventory.py
 
+  # The suite on Windows. Spawning differs there: `npx`, `npm`, `bundle` and
+  # `composer` are `.cmd`/`.bat` shims a bare `Command::new` never finds, and
+  # the ubuntu job above cannot see that class of bug (it let `tina4 routes`
+  # ship broken on every Windows Node project). tests/delegate_spawn.rs drives
+  # the real launchers; it needs node and ruby, which the runner image carries.
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8
+      - run: cargo test
+
   skills-installer:
     strategy:
       matrix:

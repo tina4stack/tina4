@@ -12,9 +12,10 @@
 //! which owns arg parsing and the real generators. These tests prove the
 //! delegation wiring end-to-end with the built binary (no mocks).
 //!
-//! The tests that need a real framework toolchain (`generate crud`, `init`) are
-//! `#[ignore]`d by default — run them with `cargo test -- --ignored`. The
-//! project-detection tests run everywhere.
+//! The tests that need a real framework toolchain (`generate crud`,
+//! `init python`) are `#[ignore]`d by default — run them with
+//! `cargo test -- --ignored`. `init js` runs everywhere: TINA4_INIT_NO_INSTALL
+//! skips `npm install`. The project-detection tests run everywhere.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -139,119 +140,70 @@ fn init_python_scaffolds_runnable_project() {
 }
 
 #[test]
-#[ignore = "needs npm + network; run with: cargo test -- --ignored"]
-fn init_js_scaffolds_a_project_that_tests_and_audits_clean() {
-    // Regression gate for four defects the tina4js scaffold shipped:
+fn init_js_scaffolds_a_project_with_a_working_test_setup() {
+    // Regression gate for the tina4js scaffold. Its Vite-era test setup
+    // (vitest + jsdom + tests/signals.test.ts) went away in the move to esbuild,
+    // and this test - #[ignore]d because init runs `npm install` - kept
+    // asserting the old layout without ever running, so nobody saw the scaffold
+    // ship with no `npm test` at all. Projects then wrote their own DOM stubs,
+    // and a stub that renders once makes a frozen binding look live.
     //
-    //   1. package.json declared `"test": "vitest run"` with no vitest
-    //      dependency, so `npm test` died with "vitest: command not found"
-    //      on every freshly created project.
-    //   2. No test file and no tests/ directory, so once vitest was installed
-    //      `npm test` still exited 1 with "No test files found".
-    //   3. vite was pinned to ^5.4.0, which resolves to a version depending on
-    //      esbuild <=0.24.2 (GHSA-67mh-4wv8-2f99), so `npm audit` reported two
-    //      advisories on a brand new project.
-    //   4. vite.config.ts used __dirname, which Vite's native config loader
-    //      does not define and which becomes the default in a future major.
-    //
-    // Asserts on generated content rather than on npm's output, so the test
-    // stays fast and does not depend on the advisory database of the day.
+    // TINA4_INIT_NO_INSTALL skips `npm install`, so this runs offline on every
+    // `cargo test`. That the generated tests PASS on this page and component,
+    // and FAIL when a binding is frozen, is proven in tina4-js
+    // (tests/cli-test-scaffold.test.ts), which writes the same files.
     let base = unique_dir("init-js");
+    let proj = base.join("app");
+    // An absolute path: a bare name lands in the user's projects folder, not here.
     let out = Command::new(BIN)
-        .args(["init", "js", "app"])
+        .arg("init")
+        .arg("js")
+        .arg(&proj)
         .current_dir(&base)
         .env("TINA4_INIT_NO_SERVE", "1")
+        .env("TINA4_INIT_NO_INSTALL", "1")
         .output()
         .expect("run tina4 init js");
     assert!(out.status.success(), "init js failed: {}", String::from_utf8_lossy(&out.stderr));
-    let proj = base.join("app");
+    assert!(
+        !proj.join("node_modules").exists(),
+        "TINA4_INIT_NO_INSTALL must skip npm install"
+    );
 
-    // The scaffold must WIRE ITSELF, because a generator that emits a
-    // hand-maintained barrel teaches that pattern to every developer and every
-    // agent that copies it - which is exactly what happened: components/ shipped
-    // with NOTHING importing it, so a new user had no worked example of how a
-    // component gets included and had to guess.
+    // esbuild has no import.meta.glob, so folders wire through a barrel and the
+    // catch-all is registered in main.ts after it.
     let main_ts = fs::read_to_string(proj.join("src/main.ts")).expect("src/main.ts");
-    assert!(
-        main_ts.contains("import.meta.glob('./routes/**/*.ts', { eager: true })"),
-        "main.ts must glob routes eagerly, not import a barrel:\n{main_ts}"
-    );
-    assert!(
-        main_ts.contains("import.meta.glob('./components/**/*.ts', { eager: true })"),
-        "main.ts must glob components eagerly, or components never register:\n{main_ts}"
-    );
-    assert!(
-        !proj.join("src/routes/index.ts").exists(),
-        "src/routes/index.ts is the barrel the glob replaces - it must not be scaffolded"
-    );
-    // The catch-all must sit AFTER the glob, never inside routes/: glob keys
-    // arrive in alphabetical order and a `*` route registered first swallows
-    // every path.
-    assert!(
-        main_ts.contains("route('*'"),
-        "the catch-all belongs in main.ts after the glob:\n{main_ts}"
-    );
-    for entry in fs::read_dir(proj.join("src/routes")).expect("src/routes") {
-        let f = entry.expect("dir entry").path();
-        let body = fs::read_to_string(&f).unwrap_or_default();
-        assert!(
-            !body.contains("route('*'"),
-            "{f:?} registers a catch-all inside the globbed folder; it would shadow every route"
-        );
-    }
-    // A component nobody references is a folder with no example in it.
+    assert!(!main_ts.contains("import.meta.glob("), "esbuild has no import.meta.glob:\n{main_ts}");
+    let barrel = main_ts.find("import './routes/index'").expect("main.ts imports the routes barrel");
+    let catch_all = main_ts.find("route('*'").expect("main.ts registers the catch-all");
+    assert!(catch_all > barrel, "the catch-all must come after the routes, or it shadows them");
+    assert!(proj.join("src/routes/index.ts").is_file(), "the routes barrel is missing");
     let home = fs::read_to_string(proj.join("src/pages/home.ts")).expect("src/pages/home.ts");
-    assert!(
-        home.contains("<app-header"),
-        "the scaffolded page must USE the scaffolded component:\n{home}"
-    );
+    assert!(home.contains("<app-header"), "the scaffolded page must USE the scaffolded component");
 
+    // `npm test` is wired to a real DOM and the real renderer.
     let package_json = fs::read_to_string(proj.join("package.json")).expect("package.json");
-    assert!(
-        package_json.contains("\"vitest\""),
-        "package.json declares a vitest test script but does not depend on vitest:\n{package_json}"
+    let pkg: serde_json::Value = serde_json::from_str(&package_json).expect("package.json parses");
+    assert_eq!(
+        pkg["scripts"]["test"],
+        "node --import ./tests/support/setup.mjs --test \"tests/**/*.test.ts\"",
+        "npm test must load the real-DOM setup:\n{package_json}"
     );
-    assert!(
-        package_json.contains("\"jsdom\""),
-        "tina4js touches HTMLElement on import, so tests need a DOM environment:\n{package_json}"
-    );
-    assert!(
-        !package_json.contains("\"vite\": \"^5"),
-        "vite ^5 pulls esbuild <=0.24.2 (GHSA-67mh-4wv8-2f99):\n{package_json}"
-    );
-    // vitest 4.x is not installable: npm exits 1 resolving it, leaving the
-    // project with no node_modules and nothing that runs. Sits next to the vite
-    // pin because both are pins that make a scaffold arrive broken.
-    assert!(
-        !package_json.contains("\"vitest\": \"^4"),
-        "vitest ^4 cannot be installed by npm (edgesOut), so the scaffold \
-         arrives with no dependencies at all:\n{package_json}"
-    );
-
-    // The example test must exist AND be discoverable by vitest's default glob.
-    let example = proj.join("tests/signals.test.ts");
-    assert!(example.is_file(), "no example test, so `npm test` exits 1 on a new project");
-    let example_body = fs::read_to_string(&example).unwrap();
-    assert!(
-        example_body.contains("expect("),
-        "the example test must actually assert something:\n{example_body}"
-    );
-
-    let vite_config = fs::read_to_string(proj.join("vite.config.ts")).expect("vite.config.ts");
-    // Match the CALL, not the word: the template explains the change in a
-    // comment that necessarily mentions __dirname.
-    assert!(
-        !vite_config.contains("resolve(__dirname"),
-        "__dirname is undefined under Vite's native config loader:\n{vite_config}"
-    );
-    assert!(
-        vite_config.contains("resolve(import.meta.dirname"),
-        "the alias must resolve from import.meta.dirname:\n{vite_config}"
-    );
-    assert!(
-        vite_config.contains("environment: 'jsdom'"),
-        "without a DOM environment every test file fails to import tina4js:\n{vite_config}"
-    );
+    assert!(pkg["devDependencies"]["happy-dom"].is_string(), "tests need happy-dom:\n{package_json}");
+    for gone in ["vite", "vitest", "jsdom"] {
+        assert!(pkg["devDependencies"][gone].is_null(), "{gone} is from the Vite era:\n{package_json}");
+    }
+    for f in ["tests/support/setup.mjs", "tests/support/ts-loader.mjs", "tests/home.test.ts", "tests/app-header.test.ts"] {
+        assert!(proj.join(f).is_file(), "{f} is missing, so `npm test` has nothing to run");
+    }
+    let setup = fs::read_to_string(proj.join("tests/support/setup.mjs")).unwrap();
+    assert!(setup.contains("'console'"), "Node must keep its console, or console.log goes silent");
+    let loader = fs::read_to_string(proj.join("tests/support/ts-loader.mjs")).unwrap();
+    assert!(loader.contains(r"/\.(ts|tsx|mts)$/"), "the loader's .ts regex lost its backslash:\n{loader}");
+    let home_test = fs::read_to_string(proj.join("tests/home.test.ts")).unwrap();
+    // The page starts an endless star-wiggle timer; without fake timers the run never ends.
+    assert!(home_test.contains("t.mock.timers.enable"), "the home test must fake the page's timers");
+    assert!(home_test.contains("plus.click()"), "the home test must change something, not just mount");
 
     let _ = fs::remove_dir_all(&base);
 }
